@@ -180,6 +180,12 @@ Options:
                      Batch visible proxy trees by procedural level.
   --terrain-lod-prepared-vertices true|false
                      Select prepared indexed horizon vertices.
+  --terrain-lod-topology quality|balanced|performance|CURVE
+                     Select a named horizon index-density curve or a
+                     comma-separated per-level 1/2/4 curve.
+  --terrain-lod-topology-adaptation off|auto
+                     Keep the selected curve fixed or adapt below it using
+                     shared completed-frame timing.
   --adaptive-chunk-publication-budget true|false
                      Add --adaptive-chunk-publication-budget VALUE to startup
                      argv for local integrated worlds.
@@ -598,7 +604,7 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
-        --generation-profile|--chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-presentation|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--adaptive-chunk-publication-budget|--world-dir|--world-root)
+        --generation-profile|--chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-presentation|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--terrain-lod-topology|--terrain-lod-topology-adaptation|--adaptive-chunk-publication-budget|--world-dir|--world-root)
             require_arg "$1" "${2:-}"
             STARTUP_ARGV+=("$1" "$2")
             shift 2
