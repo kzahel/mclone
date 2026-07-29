@@ -48,6 +48,8 @@ pub const ARG_TERRAIN_LOD_TEXTURES: &str = "--terrain-lod-textures";
 pub const ARG_TERRAIN_LOD_DISTANCE: &str = "--terrain-lod-distance";
 pub const ARG_TERRAIN_LOD_INDEXED: &str = "--terrain-lod-indexed";
 pub const ARG_TERRAIN_LOD_TREE_BATCHING: &str = "--terrain-lod-tree-batching";
+pub const ARG_TERRAIN_LOD_TREE_SUBMISSION: &str = "--terrain-lod-tree-submission";
+pub const ARG_TERRAIN_LOD_TREE_STAGE_TIMINGS: &str = "--terrain-lod-tree-stage-timings";
 pub const ARG_TERRAIN_LOD_PREPARED_VERTICES: &str = "--terrain-lod-prepared-vertices";
 pub const ARG_TERRAIN_LOD_TOPOLOGY: &str = "--terrain-lod-topology";
 pub const ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION: &str = "--terrain-lod-topology-adaptation";
@@ -91,6 +93,8 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_TERRAIN_LOD_DISTANCE,
     ARG_TERRAIN_LOD_INDEXED,
     ARG_TERRAIN_LOD_TREE_BATCHING,
+    ARG_TERRAIN_LOD_TREE_SUBMISSION,
+    ARG_TERRAIN_LOD_TREE_STAGE_TIMINGS,
     ARG_TERRAIN_LOD_PREPARED_VERTICES,
     ARG_TERRAIN_LOD_TOPOLOGY,
     ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
@@ -129,6 +133,8 @@ pub const QUERY_TERRAIN_LOD_TEXTURES: &str = "terrainLodTextures";
 pub const QUERY_TERRAIN_LOD_DISTANCE: &str = "terrainLodDistance";
 pub const QUERY_TERRAIN_LOD_INDEXED: &str = "terrainLodIndexed";
 pub const QUERY_TERRAIN_LOD_TREE_BATCHING: &str = "terrainLodTreeBatching";
+pub const QUERY_TERRAIN_LOD_TREE_SUBMISSION: &str = "terrainLodTreeSubmission";
+pub const QUERY_TERRAIN_LOD_TREE_STAGE_TIMINGS: &str = "terrainLodTreeStageTimings";
 pub const QUERY_TERRAIN_LOD_PREPARED_VERTICES: &str = "terrainLodPreparedVertices";
 pub const QUERY_TERRAIN_LOD_TOPOLOGY: &str = "terrainLodTopology";
 pub const QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION: &str = "terrainLodTopologyAdaptation";
@@ -167,6 +173,8 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_TERRAIN_LOD_DISTANCE,
     QUERY_TERRAIN_LOD_INDEXED,
     QUERY_TERRAIN_LOD_TREE_BATCHING,
+    QUERY_TERRAIN_LOD_TREE_SUBMISSION,
+    QUERY_TERRAIN_LOD_TREE_STAGE_TIMINGS,
     QUERY_TERRAIN_LOD_PREPARED_VERTICES,
     QUERY_TERRAIN_LOD_TOPOLOGY,
     QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
@@ -224,6 +232,28 @@ impl TerrainLodTopologyAdaptation {
         match self {
             Self::Off => "off",
             Self::Auto => "auto",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TerrainLodTreeSubmission {
+    LegacyTiles,
+    #[default]
+    CpuCompact,
+    CpuCached,
+    GpuResident,
+    GpuCompute,
+}
+
+impl TerrainLodTreeSubmission {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::LegacyTiles => "legacy-tiles",
+            Self::CpuCompact => "cpu-compact",
+            Self::CpuCached => "cpu-cached",
+            Self::GpuResident => "gpu-resident",
+            Self::GpuCompute => "gpu-compute",
         }
     }
 }
@@ -314,6 +344,10 @@ pub struct TerrainLodSettings {
     pub indexed_geometry: bool,
     /// Selects visible proxy-tree stream batching.
     pub tree_batching: bool,
+    /// Selects which owner performs proxy-tree visibility and stream packing.
+    pub tree_submission: TerrainLodTreeSubmission,
+    /// Enables opt-in cumulative CPU timing around proxy-tree submission stages.
+    pub tree_stage_timings: bool,
     /// Selects the indexed horizon's GPU-resident prepared height/light stream.
     pub prepared_vertices: bool,
     /// Selects whole-level horizon render-cell density independently of
@@ -333,6 +367,8 @@ impl Default for TerrainLodSettings {
             max_distance_blocks: None,
             indexed_geometry: true,
             tree_batching: true,
+            tree_submission: TerrainLodTreeSubmission::CpuCompact,
+            tree_stage_timings: false,
             prepared_vertices: true,
             topology: TerrainLodTopologyCurve::Quality,
             topology_adaptation: TerrainLodTopologyAdaptation::Off,
@@ -800,6 +836,16 @@ impl StartupArgState {
                 self.scene.terrain_lod.tree_batching =
                     parse_bool_arg(ARG_TERRAIN_LOD_TREE_BATCHING, args.next())?;
             }
+            ARG_TERRAIN_LOD_TREE_SUBMISSION => {
+                self.scene.terrain_lod.tree_submission = parse_terrain_lod_tree_submission(
+                    ARG_TERRAIN_LOD_TREE_SUBMISSION,
+                    args.next(),
+                )?;
+            }
+            ARG_TERRAIN_LOD_TREE_STAGE_TIMINGS => {
+                self.scene.terrain_lod.tree_stage_timings =
+                    parse_bool_arg(ARG_TERRAIN_LOD_TREE_STAGE_TIMINGS, args.next())?;
+            }
             ARG_TERRAIN_LOD_PREPARED_VERTICES => {
                 self.scene.terrain_lod.prepared_vertices =
                     parse_bool_arg(ARG_TERRAIN_LOD_PREPARED_VERTICES, args.next())?;
@@ -967,6 +1013,14 @@ impl StartupArgState {
             QUERY_TERRAIN_LOD_TREE_BATCHING => {
                 self.scene.terrain_lod.tree_batching =
                     parse_bool_arg(QUERY_TERRAIN_LOD_TREE_BATCHING, value)?;
+            }
+            QUERY_TERRAIN_LOD_TREE_SUBMISSION => {
+                self.scene.terrain_lod.tree_submission =
+                    parse_terrain_lod_tree_submission(QUERY_TERRAIN_LOD_TREE_SUBMISSION, value)?;
+            }
+            QUERY_TERRAIN_LOD_TREE_STAGE_TIMINGS => {
+                self.scene.terrain_lod.tree_stage_timings =
+                    parse_bool_arg(QUERY_TERRAIN_LOD_TREE_STAGE_TIMINGS, value)?;
             }
             QUERY_TERRAIN_LOD_PREPARED_VERTICES => {
                 self.scene.terrain_lod.prepared_vertices =
@@ -1203,6 +1257,29 @@ pub fn parse_terrain_lod_topology_adaptation(
         "off" => Ok(TerrainLodTopologyAdaptation::Off),
         "auto" => Ok(TerrainLodTopologyAdaptation::Auto),
         _ => bail!("{flag} requires off or auto, got `{value}`"),
+    }
+}
+
+pub fn parse_terrain_lod_tree_submission(
+    flag: &str,
+    value: Option<String>,
+) -> Result<TerrainLodTreeSubmission> {
+    let value = value.with_context(|| {
+        format!(
+            "{flag} requires legacy-tiles, cpu-compact, cpu-cached, \
+             gpu-resident, or gpu-compute"
+        )
+    })?;
+    match value.as_str() {
+        "legacy-tiles" => Ok(TerrainLodTreeSubmission::LegacyTiles),
+        "cpu-compact" => Ok(TerrainLodTreeSubmission::CpuCompact),
+        "cpu-cached" => Ok(TerrainLodTreeSubmission::CpuCached),
+        "gpu-resident" => Ok(TerrainLodTreeSubmission::GpuResident),
+        "gpu-compute" => Ok(TerrainLodTreeSubmission::GpuCompute),
+        _ => bail!(
+            "{flag} requires legacy-tiles, cpu-compact, cpu-cached, \
+             gpu-resident, or gpu-compute, got `{value}`"
+        ),
     }
 }
 
@@ -1958,6 +2035,10 @@ mod tests {
             "true",
             ARG_TERRAIN_LOD_TREE_BATCHING,
             "true",
+            ARG_TERRAIN_LOD_TREE_SUBMISSION,
+            "cpu-cached",
+            ARG_TERRAIN_LOD_TREE_STAGE_TIMINGS,
+            "true",
             ARG_TERRAIN_LOD_PREPARED_VERTICES,
             "true",
             ARG_TERRAIN_LOD_TOPOLOGY,
@@ -1975,6 +2056,8 @@ mod tests {
                 max_distance_blocks: Some(32_768.0),
                 indexed_geometry: true,
                 tree_batching: true,
+                tree_submission: TerrainLodTreeSubmission::CpuCached,
+                tree_stage_timings: true,
                 prepared_vertices: true,
                 topology: TerrainLodTopologyCurve::Balanced,
                 topology_adaptation: TerrainLodTopologyAdaptation::Auto,
@@ -1991,6 +2074,8 @@ mod tests {
             (QUERY_TERRAIN_LOD_DISTANCE, "32768"),
             (QUERY_TERRAIN_LOD_INDEXED, "true"),
             (QUERY_TERRAIN_LOD_TREE_BATCHING, "true"),
+            (QUERY_TERRAIN_LOD_TREE_SUBMISSION, "cpu-cached"),
+            (QUERY_TERRAIN_LOD_TREE_STAGE_TIMINGS, "true"),
             (QUERY_TERRAIN_LOD_PREPARED_VERTICES, "true"),
             (QUERY_TERRAIN_LOD_TOPOLOGY, "balanced"),
             (QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION, "auto"),
@@ -2022,6 +2107,14 @@ mod tests {
             )
             .unwrap(),
             TerrainLodTopologyAdaptation::Auto
+        );
+        assert_eq!(
+            parse_terrain_lod_tree_submission(
+                ARG_TERRAIN_LOD_TREE_SUBMISSION,
+                Some("gpu-compute".to_owned()),
+            )
+            .unwrap(),
+            TerrainLodTreeSubmission::GpuCompute
         );
         assert!(
             TerrainLodSettings {

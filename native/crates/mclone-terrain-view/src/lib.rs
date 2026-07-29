@@ -109,9 +109,9 @@ pub use viewport::{
 pub const TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE: u32 = 4;
 pub use viewport_renderer::{
     TERRAIN_PREVIEW_MATERIAL_UV_COUNT, TerrainHorizonFrameStats, TerrainHorizonRenderTarget,
-    TerrainHorizonRenderer, TerrainHorizonVegetationServiceStats, TerrainPreviewMaterialAtlas,
-    TerrainViewportCompletedComparison, TerrainViewportExternalCpuRequest,
-    TerrainViewportFrameStats, TerrainViewportRenderer,
+    TerrainHorizonRenderer, TerrainHorizonTreeSubmission, TerrainHorizonVegetationServiceStats,
+    TerrainPreviewMaterialAtlas, TerrainViewportCompletedComparison,
+    TerrainViewportExternalCpuRequest, TerrainViewportFrameStats, TerrainViewportRenderer,
 };
 
 pub const TERRAIN_PREVIEW_GPU_EVALUATOR_REVISION: &str = "mclone-overworld-v1-gpu-preview-a9";
@@ -119,6 +119,8 @@ pub const TERRAIN_PREVIEW_COMPUTE_WGSL_TEMPLATE: &str =
     include_str!("shaders/terrain_preview_compute.wgsl");
 pub const TERRAIN_PREVIEW_RENDER_WGSL: &str = include_str!("shaders/terrain_preview_render.wgsl");
 pub const TERRAIN_PREVIEW_TREE_WGSL: &str = include_str!("shaders/terrain_preview_tree.wgsl");
+pub const TERRAIN_PREVIEW_TREE_COMPUTE_WGSL: &str =
+    include_str!("shaders/terrain_preview_tree_compute.wgsl");
 
 const TERRAIN_PREVIEW_UNIFORM_BYTES: u64 = 384;
 const TERRAIN_PREVIEW_SAMPLE_BYTES: u64 =
@@ -1578,6 +1580,7 @@ mod tests {
     #[test]
     fn compute_and_render_shaders_validate() {
         validate_shader(&terrain_preview_compute_wgsl(), "compute_main");
+        validate_shader(TERRAIN_PREVIEW_TREE_COMPUTE_WGSL, "compute_main");
         let render =
             terrain_preview_render_wgsl(mclone_render_color::RenderTargetColorTransform::Identity);
         let tree =

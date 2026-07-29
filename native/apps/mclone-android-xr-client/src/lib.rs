@@ -1487,7 +1487,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} terrain_lod_topology={} terrain_lod_topology_adaptation={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_tree_submission={} terrain_lod_tree_stage_timings={} terrain_lod_prepared_vertices={} terrain_lod_topology={} terrain_lod_topology_adaptation={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1510,6 +1510,8 @@ mod android {
             scene_options.startup.terrain_lod.distance_label(),
             scene_options.startup.terrain_lod.indexed_geometry,
             scene_options.startup.terrain_lod.tree_batching,
+            scene_options.startup.terrain_lod.tree_submission.label(),
+            scene_options.startup.terrain_lod.tree_stage_timings,
             scene_options.startup.terrain_lod.prepared_vertices,
             scene_options
                 .startup
@@ -5484,7 +5486,7 @@ mod android {
                 latest_horizon.vegetation_job_failures
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=start active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=start active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_submission={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
                 self.start_terrain_view.is_some(),
                 start_horizon.indexed_geometry,
                 start_horizon.fixed_resident_bytes,
@@ -5502,10 +5504,36 @@ mod android {
                 start_horizon.tree_bind_group_changes,
                 start_horizon.tree_vertex_buffer_changes,
                 start_horizon.tree_batching,
+                start_horizon.tree_submission.label(),
                 start_horizon.tree_batch_upload_bytes,
                 start_horizon.tree_batch_rebuilds,
                 start_horizon.tree_batch_resident_bytes,
                 start_horizon.tree_proxy_vertex_count,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=start enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
+                start_horizon.tree_stage_timings,
+                start_horizon.tree_visibility_cpu_micros_total,
+                start_horizon.tree_cache_key_cpu_micros_total,
+                start_horizon.tree_materialize_cpu_micros_total,
+                start_horizon.tree_resident_rebuild_cpu_micros_total,
+                start_horizon.tree_compute_prepare_cpu_micros_total,
+                start_horizon.tree_encode_cpu_micros_total,
+                start_horizon.tree_diagnostics_cpu_micros_total,
+                start_horizon.tree_cache_hits_total,
+                start_horizon.tree_cache_misses_total,
+                start_horizon.tree_materialized_instances_total,
+                start_horizon.tree_materialized_bytes_total,
+                start_horizon.tree_resident_rebuilds_total,
+                start_horizon.tree_resident_source_bytes,
+                start_horizon.tree_resident_capacity_bytes,
+                start_horizon.tree_submitted_instances,
+                start_horizon.tree_compute_dispatches,
+                start_horizon.tree_compute_dispatches_total,
+                start_horizon.tree_compute_workgroups,
+                start_horizon.tree_compute_invocations,
+                start_horizon.tree_compute_output_capacity_bytes,
+                start_horizon.tree_compute_indirect_bytes,
             );
             log::info!(
                 "MCLONE_ANDROID_XR_PERF_HORIZON_PREPARED phase=start active={} prepared_vertices={} prepared_vertex_dispatches={} prepared_vertex_dispatches_total={} prepared_vertex_fixed_bytes={}",
@@ -5516,7 +5544,7 @@ mod android {
                 start_horizon.prepared_vertex_fixed_bytes,
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_submission={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
                 self.latest_terrain_view.is_some(),
                 latest_horizon.indexed_geometry,
                 latest_horizon.fixed_resident_bytes,
@@ -5534,10 +5562,36 @@ mod android {
                 latest_horizon.tree_bind_group_changes,
                 latest_horizon.tree_vertex_buffer_changes,
                 latest_horizon.tree_batching,
+                latest_horizon.tree_submission.label(),
                 latest_horizon.tree_batch_upload_bytes,
                 latest_horizon.tree_batch_rebuilds,
                 latest_horizon.tree_batch_resident_bytes,
                 latest_horizon.tree_proxy_vertex_count,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=latest enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
+                latest_horizon.tree_stage_timings,
+                latest_horizon.tree_visibility_cpu_micros_total,
+                latest_horizon.tree_cache_key_cpu_micros_total,
+                latest_horizon.tree_materialize_cpu_micros_total,
+                latest_horizon.tree_resident_rebuild_cpu_micros_total,
+                latest_horizon.tree_compute_prepare_cpu_micros_total,
+                latest_horizon.tree_encode_cpu_micros_total,
+                latest_horizon.tree_diagnostics_cpu_micros_total,
+                latest_horizon.tree_cache_hits_total,
+                latest_horizon.tree_cache_misses_total,
+                latest_horizon.tree_materialized_instances_total,
+                latest_horizon.tree_materialized_bytes_total,
+                latest_horizon.tree_resident_rebuilds_total,
+                latest_horizon.tree_resident_source_bytes,
+                latest_horizon.tree_resident_capacity_bytes,
+                latest_horizon.tree_submitted_instances,
+                latest_horizon.tree_compute_dispatches,
+                latest_horizon.tree_compute_dispatches_total,
+                latest_horizon.tree_compute_workgroups,
+                latest_horizon.tree_compute_invocations,
+                latest_horizon.tree_compute_output_capacity_bytes,
+                latest_horizon.tree_compute_indirect_bytes,
             );
             log::info!(
                 "MCLONE_ANDROID_XR_PERF_HORIZON_PREPARED phase=latest active={} prepared_vertices={} prepared_vertex_dispatches={} prepared_vertex_dispatches_total={} prepared_vertex_fixed_bytes={}",

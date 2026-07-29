@@ -178,6 +178,11 @@ Options:
                      Select the shared indexed-grid horizon path.
   --terrain-lod-tree-batching true|false
                      Batch visible proxy trees by procedural level.
+  --terrain-lod-tree-submission MODE
+                     Select legacy-tiles, cpu-compact, cpu-cached,
+                     gpu-resident, or gpu-compute tree submission.
+  --terrain-lod-tree-stage-timings true|false
+                     Opt into cumulative proxy-tree CPU stage clocks.
   --terrain-lod-prepared-vertices true|false
                      Select prepared indexed horizon vertices.
   --terrain-lod-topology quality|balanced|performance|CURVE
@@ -604,7 +609,7 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
-        --generation-profile|--chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-presentation|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--terrain-lod-topology|--terrain-lod-topology-adaptation|--adaptive-chunk-publication-budget|--world-dir|--world-root)
+        --generation-profile|--chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-presentation|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-tree-submission|--terrain-lod-tree-stage-timings|--terrain-lod-prepared-vertices|--terrain-lod-topology|--terrain-lod-topology-adaptation|--adaptive-chunk-publication-budget|--world-dir|--world-root)
             require_arg "$1" "${2:-}"
             STARTUP_ARGV+=("$1" "$2")
             shift 2

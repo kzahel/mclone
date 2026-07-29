@@ -234,14 +234,19 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         && input.world_xz.y < f32(params.clipmap_inner_bounds.w) {
         discard;
     }
+    var fog_camera_position = params.fog_camera_position;
+    if input.view_index != 0u {
+        fog_camera_position = params.fog_camera_position_right;
+    }
+    let maximum_distance = bitcast<f32>(params.multiview_options.w);
+    if maximum_distance > 0.0
+        && distance(input.world_xz, fog_camera_position.xz) > maximum_distance {
+        discard;
+    }
     let exact_painted = exact_chunk_painted(input.world_xz);
     var color = input.color;
     if exact_coverage.mode_count_generation.x == 2u && exact_painted {
         color = mix(color, vec3<f32>(1.0, 0.08, 0.72), 0.86);
-    }
-    var fog_camera_position = params.fog_camera_position;
-    if input.view_index != 0u {
-        fog_camera_position = params.fog_camera_position_right;
     }
     let fog_factor = mclone_fog_factor(
         input.world_position,

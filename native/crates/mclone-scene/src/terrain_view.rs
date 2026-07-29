@@ -4,16 +4,16 @@ use anyhow::{Context, Result, bail};
 use mclone_app_runtime::frame_render::{TerrainBackdropRenderContext, TerrainBackdropRenderer};
 use mclone_app_runtime::host_mode::SingleViewHostMode;
 use mclone_app_runtime::render_asset_data::TexturedMeshAssets;
-use mclone_app_runtime::startup_args::TerrainLodSettings;
+use mclone_app_runtime::startup_args::{TerrainLodSettings, TerrainLodTreeSubmission};
 use mclone_core::{BlockStateId, ChunkPos, HorizontalTopology};
 use mclone_render::color_profile::RenderColorProfile;
 use mclone_terrain_view::{
     ExactPaintedCoverageSnapshot, TERRAIN_PREVIEW_MATERIAL_UV_COUNT, TerrainClipmapConfig,
     TerrainCompositionSourceIdentity, TerrainExactCoverageMode, TerrainHorizonFrameStats,
     TerrainHorizonPresentation, TerrainHorizonRenderTarget, TerrainHorizonTopology,
-    TerrainPreparedExactFrame, TerrainPreviewCamera, TerrainPreviewMaterialAtlas,
-    TerrainPreviewView, TerrainVegetationExecutor, TerrainViewEngine, TerrainViewEngineConfig,
-    TerrainViewSourceIdentity,
+    TerrainHorizonTreeSubmission, TerrainPreparedExactFrame, TerrainPreviewCamera,
+    TerrainPreviewMaterialAtlas, TerrainPreviewView, TerrainVegetationExecutor, TerrainViewEngine,
+    TerrainViewEngineConfig, TerrainViewSourceIdentity,
 };
 use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
 
@@ -72,6 +72,29 @@ pub struct SceneTerrainViewDiagnostics {
     pub tree_bind_group_changes: u32,
     pub tree_vertex_buffer_changes: u32,
     pub tree_batching: bool,
+    pub tree_submission: TerrainHorizonTreeSubmission,
+    pub tree_stage_timings: bool,
+    pub tree_visibility_cpu_micros_total: u64,
+    pub tree_cache_key_cpu_micros_total: u64,
+    pub tree_materialize_cpu_micros_total: u64,
+    pub tree_resident_rebuild_cpu_micros_total: u64,
+    pub tree_compute_prepare_cpu_micros_total: u64,
+    pub tree_encode_cpu_micros_total: u64,
+    pub tree_diagnostics_cpu_micros_total: u64,
+    pub tree_cache_hits_total: u64,
+    pub tree_cache_misses_total: u64,
+    pub tree_materialized_instances_total: u64,
+    pub tree_materialized_bytes_total: u64,
+    pub tree_resident_rebuilds_total: u64,
+    pub tree_resident_source_bytes: u64,
+    pub tree_resident_capacity_bytes: u64,
+    pub tree_submitted_instances: u32,
+    pub tree_compute_dispatches: u32,
+    pub tree_compute_dispatches_total: u64,
+    pub tree_compute_workgroups: u32,
+    pub tree_compute_invocations: u32,
+    pub tree_compute_output_capacity_bytes: u64,
+    pub tree_compute_indirect_bytes: u64,
     pub tree_batch_upload_bytes: u64,
     pub tree_batch_rebuilds: u32,
     pub tree_batch_resident_bytes: u64,
@@ -154,7 +177,10 @@ impl SceneTerrainViewState {
                 clipmap: scene_terrain_clipmap_config(lod)?,
                 topology: scene_terrain_topology(lod)?,
                 indexed_geometry: lod.indexed_geometry,
-                tree_batching: lod.tree_batching,
+                tree_batching: scene_tree_submission(lod)
+                    != TerrainHorizonTreeSubmission::LegacyTiles,
+                tree_submission: scene_tree_submission(lod),
+                tree_stage_timings: lod.tree_stage_timings,
                 prepared_vertices: lod.prepared_vertices,
                 vegetation_enabled: lod.trees_enabled && vegetation_enabled,
                 color_profile,
@@ -188,7 +214,10 @@ impl SceneTerrainViewState {
                 textures_enabled: lod.textures_enabled,
                 indexed_geometry: lod.indexed_geometry,
                 prepared_vertices: lod.prepared_vertices,
-                tree_batching: lod.tree_batching,
+                tree_batching: scene_tree_submission(lod)
+                    != TerrainHorizonTreeSubmission::LegacyTiles,
+                tree_submission: scene_tree_submission(lod),
+                tree_stage_timings: lod.tree_stage_timings,
                 topology_adaptation,
                 ..Default::default()
             },
@@ -662,6 +691,35 @@ impl SceneTerrainViewState {
         self.diagnostics.tree_bind_group_changes = stats.tree_bind_group_changes;
         self.diagnostics.tree_vertex_buffer_changes = stats.tree_vertex_buffer_changes;
         self.diagnostics.tree_batching = stats.tree_batching;
+        self.diagnostics.tree_submission = stats.tree_submission;
+        self.diagnostics.tree_stage_timings = stats.tree_stage_timings;
+        self.diagnostics.tree_visibility_cpu_micros_total = stats.tree_visibility_cpu_micros_total;
+        self.diagnostics.tree_cache_key_cpu_micros_total = stats.tree_cache_key_cpu_micros_total;
+        self.diagnostics.tree_materialize_cpu_micros_total =
+            stats.tree_materialize_cpu_micros_total;
+        self.diagnostics.tree_resident_rebuild_cpu_micros_total =
+            stats.tree_resident_rebuild_cpu_micros_total;
+        self.diagnostics.tree_compute_prepare_cpu_micros_total =
+            stats.tree_compute_prepare_cpu_micros_total;
+        self.diagnostics.tree_encode_cpu_micros_total = stats.tree_encode_cpu_micros_total;
+        self.diagnostics.tree_diagnostics_cpu_micros_total =
+            stats.tree_diagnostics_cpu_micros_total;
+        self.diagnostics.tree_cache_hits_total = stats.tree_cache_hits_total;
+        self.diagnostics.tree_cache_misses_total = stats.tree_cache_misses_total;
+        self.diagnostics.tree_materialized_instances_total =
+            stats.tree_materialized_instances_total;
+        self.diagnostics.tree_materialized_bytes_total = stats.tree_materialized_bytes_total;
+        self.diagnostics.tree_resident_rebuilds_total = stats.tree_resident_rebuilds_total;
+        self.diagnostics.tree_resident_source_bytes = stats.tree_resident_source_bytes;
+        self.diagnostics.tree_resident_capacity_bytes = stats.tree_resident_capacity_bytes;
+        self.diagnostics.tree_submitted_instances = stats.tree_submitted_instances;
+        self.diagnostics.tree_compute_dispatches = stats.tree_compute_dispatches;
+        self.diagnostics.tree_compute_dispatches_total = stats.tree_compute_dispatches_total;
+        self.diagnostics.tree_compute_workgroups = stats.tree_compute_workgroups;
+        self.diagnostics.tree_compute_invocations = stats.tree_compute_invocations;
+        self.diagnostics.tree_compute_output_capacity_bytes =
+            stats.tree_compute_output_capacity_bytes;
+        self.diagnostics.tree_compute_indirect_bytes = stats.tree_compute_indirect_bytes;
         self.diagnostics.tree_batch_upload_bytes = stats.tree_batch_upload_bytes;
         self.diagnostics.tree_batch_rebuilds = stats.tree_batch_rebuilds;
         self.diagnostics.tree_batch_resident_bytes = stats.tree_batch_resident_bytes;
@@ -695,6 +753,19 @@ fn scene_terrain_topology(lod: TerrainLodSettings) -> Result<TerrainHorizonTopol
         &lod.topology.level_strides(lod.level_count)?,
     )
     .map_err(anyhow::Error::msg)
+}
+
+const fn scene_tree_submission(lod: TerrainLodSettings) -> TerrainHorizonTreeSubmission {
+    if !lod.tree_batching {
+        return TerrainHorizonTreeSubmission::LegacyTiles;
+    }
+    match lod.tree_submission {
+        TerrainLodTreeSubmission::LegacyTiles => TerrainHorizonTreeSubmission::LegacyTiles,
+        TerrainLodTreeSubmission::CpuCompact => TerrainHorizonTreeSubmission::CpuCompact,
+        TerrainLodTreeSubmission::CpuCached => TerrainHorizonTreeSubmission::CpuCached,
+        TerrainLodTreeSubmission::GpuResident => TerrainHorizonTreeSubmission::GpuResident,
+        TerrainLodTreeSubmission::GpuCompute => TerrainHorizonTreeSubmission::GpuCompute,
+    }
 }
 
 fn scene_terrain_clipmap_config(lod: TerrainLodSettings) -> Result<TerrainClipmapConfig> {

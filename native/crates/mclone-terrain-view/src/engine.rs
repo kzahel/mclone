@@ -2,8 +2,8 @@ use crate::{
     BoundedRepresentationOwnershipSnapshot, McloneTreeOccurrenceId, TerrainClipmap,
     TerrainClipmapConfig, TerrainExactCoverageMode, TerrainHorizonFrameStats,
     TerrainHorizonPresentation, TerrainHorizonRenderTarget, TerrainHorizonRenderer,
-    TerrainHorizonTopology, TerrainPreparedExactFrame, TerrainPreviewMaterialAtlas,
-    TerrainVegetationExecutor, TerrainViewSourceIdentity,
+    TerrainHorizonTopology, TerrainHorizonTreeSubmission, TerrainPreparedExactFrame,
+    TerrainPreviewMaterialAtlas, TerrainVegetationExecutor, TerrainViewSourceIdentity,
 };
 use mclone_render_color::{RenderColorProfile, RenderTargetColorTransform};
 use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
@@ -20,6 +20,10 @@ pub struct TerrainViewEngineConfig {
     pub indexed_geometry: bool,
     /// Selects visible proxy-tree stream batching.
     pub tree_batching: bool,
+    /// Selects the proxy-tree visibility and stream-packing owner.
+    pub tree_submission: TerrainHorizonTreeSubmission,
+    /// Enables opt-in cumulative proxy-tree CPU stage timings.
+    pub tree_stage_timings: bool,
     /// Selects the indexed horizon's GPU-resident prepared height/light stream.
     pub prepared_vertices: bool,
     pub vegetation_enabled: bool,
@@ -86,7 +90,7 @@ impl TerrainViewEngine {
             );
         }
         let target_color_transform = config.color_profile.target_color_transform(color_format);
-        let renderer = TerrainHorizonRenderer::new_with_target_color_transform_and_topology(
+        let mut renderer = TerrainHorizonRenderer::new_with_target_color_transform_and_topology(
             device,
             queue,
             color_format,
@@ -101,6 +105,7 @@ impl TerrainViewEngine {
             vegetation_executor,
             target_color_transform,
         )?;
+        renderer.set_tree_submission(config.tree_submission, config.tree_stage_timings);
         let mut engine = Self {
             renderer,
             config,
@@ -379,6 +384,8 @@ mod tests {
             .unwrap(),
             indexed_geometry: false,
             tree_batching: false,
+            tree_submission: TerrainHorizonTreeSubmission::LegacyTiles,
+            tree_stage_timings: false,
             prepared_vertices: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
@@ -398,6 +405,8 @@ mod tests {
             topology,
             indexed_geometry: false,
             tree_batching: false,
+            tree_submission: TerrainHorizonTreeSubmission::LegacyTiles,
+            tree_stage_timings: false,
             prepared_vertices: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
@@ -430,6 +439,8 @@ mod tests {
             .unwrap(),
             indexed_geometry: false,
             tree_batching: false,
+            tree_submission: TerrainHorizonTreeSubmission::LegacyTiles,
+            tree_stage_timings: false,
             prepared_vertices: true,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,

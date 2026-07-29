@@ -158,6 +158,8 @@ impl TerrainRuntimeSession {
                 topology: crate::TerrainHorizonTopology::uniform(config.clipmap.level_count, 1)?,
                 indexed_geometry: true,
                 tree_batching: true,
+                tree_submission: crate::TerrainHorizonTreeSubmission::CpuCompact,
+                tree_stage_timings: false,
                 prepared_vertices: true,
                 vegetation_enabled: config.vegetation_enabled,
                 color_profile: config.color_profile,
