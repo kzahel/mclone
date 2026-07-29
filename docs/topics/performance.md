@@ -435,13 +435,24 @@ inspected continuous composed pixels. Tactical
 [`285`](../tactical/285-procedural-horizon-adaptive-topology.md) is the
 execution record.
 
-Trees retain a separate CPU target. Two enabled repeats average `7.713ms`
-render-thread CPU versus `4.635ms` with trees disabled even though the settled
-tree product has three draws and no uploads. The per-eye path currently
-rematerializes and byte-compares the compacted instance vector every frame.
-Key both bounded eye products by committed vegetation/ownership generations
-and visibility, prepare them once per frame, and reuse unchanged bytes before
-considering a tree-quality reduction.
+Tactical
+[`287`](../tactical/287-procedural-horizon-tree-submission.md) closes the
+separate proxy-tree CPU investigation. The apparent multi-millisecond tree
+submission cost was mostly invariant diagnostics: rebuilding ownership ID
+sets and the vegetation coverage receipt cost about `1.57ms` per stereo
+frame. Generation-keyed reuse reduced fixed CPU-compacted render-thread work
+from `7.506ms` to `5.814ms`; the actual visibility and instance copying total
+only about `0.061ms` per stereo frame.
+
+Five shared modes remain explicit comparators. Keyed CPU product reuse is
+neutral, and GPU-resident direct drawing loses on GPU-bound Quest. Stable
+compute compaction is a useful real balance lever: timer-off fixed Quest RD5
+improves from `13.627/7.705/5.757ms` app/GPU/thread CPU with CPU compaction to
+`13.350/7.480/6.078ms`; moving orbit improves from
+`10.714/5.278/6.578ms` to `10.287/4.742/6.712ms`. Android XR therefore
+defaults to one-dispatch compute while retaining an explicit CPU mode for
+CPU-bound devices. Other clients keep CPU compaction pending physical
+hardware evidence.
 
 ## Current Baseline
 

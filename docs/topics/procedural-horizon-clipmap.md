@@ -325,12 +325,24 @@ continuous composed pixels. Do not split the combined tiled render pass for
 attribution: Quest in-pass timestamp writes were tested and did not bracket
 deferred tiled raster completion.
 
-The same trees-off control exposes an independent CPU cache opportunity.
-Tree-enabled repeats average `7.713ms` render-thread CPU versus `4.635ms`
-without trees even though batching settles at three draws and zero uploads.
-Cache the two compacted eye products by committed vegetation/ownership
-generations and visibility instead of rematerializing and byte-comparing their
-instance vectors every frame.
+Completed Tactical
+[`287`](../tactical/287-procedural-horizon-tree-submission.md) closes the
+proxy-tree submission investigation. It retains selectable legacy tile, CPU
+compact/cache, GPU-resident, and GPU-compute paths. The largest CPU finding
+was not visibility: invariant whole-record ownership and vegetation receipt
+diagnostics consumed about `1.57ms` per stereo frame until cached by source
+generation. Fixed CPU-compacted Quest thread CPU fell from `7.506ms` to
+`5.814ms`; actual visibility plus instance copying total only about `0.061ms`
+per stereo frame.
+
+The final compute mode runs one dispatch with three stable 256-lane
+level-workgroups, fixed output segments, three indirect draws, and no
+readback. Timer-off fixed Quest A/B improves app work from `13.627ms` to
+`13.350ms` and Meta app GPU from `7.705ms` to `7.480ms`, while spending
+`0.321ms` more thread CPU. Moving orbit gains `0.427ms` app work and
+`0.536ms` GPU for `0.134ms` CPU. Android XR now defaults to compute; every
+platform retains an explicit selector, and non-XR defaults remain CPU
+compacted pending their own device evidence.
 
 Completed Tactical
 [`286`](../tactical/286-interactive-horizon-quality-control.md) promotes the

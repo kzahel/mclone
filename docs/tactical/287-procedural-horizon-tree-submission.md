@@ -1,6 +1,6 @@
 # Tactical 287: Procedural-Horizon Tree Submission Experiments
 
-Status: active 2026-07-29
+Status: completed 2026-07-29
 
 Topic: `procedural-horizon-tree-submission`
 
@@ -193,14 +193,102 @@ dispatch counters, memory, and device state.
 - Do not claim the whole 3 ms tree-on/off delta unless opt-in stage totals and
   matched product A/B agree.
 
+## Implemented result
+
+All five modes are available through the shared startup/query selector. The
+old batching boolean still forces `legacy-tiles` when disabled. Exact-only
+does not construct tree compute resources, and the compute pipeline itself is
+created only when selected.
+
+The first stage-timed Quest runs corrected the suspected owner. In the fixed
+RD5 pose, stable-window CPU compaction cost only about `0.061ms` per stereo
+frame: roughly `0.020ms` visibility plus `0.041ms` materialization. Instead,
+frame diagnostics rebuilt resident/ownership ID sets and the complete
+vegetation receipt every eye, consuming about `1.57ms` per stereo frame.
+
+The renderer now caches that immutable diagnostic product by the same
+vegetation/ownership source generation. Volatile coordinator counters still
+refresh every frame. On the fixed CPU-compacted lane this reduced average
+render-thread CPU from `7.506ms` to `5.814ms`; stable diagnostics fell to
+about `0.008ms` per stereo frame. App work improved only from `13.768ms` to
+`13.627ms` because the released CPU time became presentation/GPU wait.
+
+`cpu-cached` proves that keyed byte-product reuse is correct but not material:
+after the common diagnostic fix it measured `5.807ms` thread CPU versus
+`5.814ms` for `cpu-compact`. It avoids about `0.032ms` per frame of copying,
+but key work and run variance consume that margin. `gpu-resident` eliminates
+CPU visibility but submits all 750 candidates per eye; it raised fixed app
+work to `13.999ms`, Meta app GPU to `8.022ms`, and over-period frames to
+`46.7%`. It remains a useful explicit CPU-for-GPU comparator, not a default.
+
+The final `gpu-compute` path uses one dispatch command. Three 256-lane
+workgroups, one per fixed level segment, process candidates in bounded chunks,
+perform a stable workgroup prefix scan, preserve source order, write per-eye
+view masks, and publish three indirect counts. The fixed RD5 workload reports
+one dispatch, three workgroups, 768 nominal invocations, and no readback.
+
+## Physical Quest decision
+
+Quest 3 release rows use the receipted `(8,220,8)`, yaw 180 pose, RD5,
+Balanced topology, `1680x1760` per eye, 72 Hz, scale 1, foveation off,
+per-eye frame overlap, and actors skipped for isolated attribution.
+
+Final timer-off fixed comparison:
+
+| Mode | App avg / p95 | Thread CPU avg / p95 | Meta app GPU | Over period |
+| --- | ---: | ---: | ---: | ---: |
+| `cpu-compact` | `13.627 / 14.138ms` | `5.757 / 6.345ms` | `7.705ms` | `20.3%` |
+| `gpu-compute` | `13.350 / 14.075ms` | `6.078 / 6.636ms` | `7.480ms` | `14.2%` |
+
+Matched 20-second moving orbit with opt-in stage attribution:
+
+| Mode | App avg / p95 | Thread CPU avg / p95 | Meta app GPU | Over period |
+| --- | ---: | ---: | ---: | ---: |
+| `cpu-compact` | `10.714 / 12.758ms` | `6.578 / 7.660ms` | `5.278ms` | `0.1%` |
+| `gpu-compute` | `10.287 / 12.377ms` | `6.712 / 7.829ms` | `4.742ms` | `0.1%` |
+
+Compute therefore saves `0.277ms` fixed and `0.427ms` moving app work plus
+`0.225–0.536ms` Meta app GPU, while spending `0.134–0.321ms` more thread CPU.
+That is the requested real balance lever. Android XR now defaults to
+`gpu-compute`; an explicit selector can choose any other mode. Desktop, flat
+Android, and browser retain `cpu-compact` until their own hardware evidence
+supports promotion.
+
+## Memory and validation ledger
+
+- Existing admitted per-slot tree streams collectively contain 36,000 logical
+  bytes for the 750-candidate fixed workload.
+- `cpu-compact` and `cpu-cached` report 65,536 bytes of retained batch GPU
+  capacity.
+- `gpu-resident` adds a 36,000-byte logical / 65,536-byte capacity source
+  arena.
+- `gpu-compute` reports 131,744 bytes total: 65,536 source, 65,536 output,
+  48 indirect, and 624 parameter bytes. There is no readback allocation.
+- The diagnostics cache retains only counts and one coverage receipt; the
+  temporary ID sets are not retained.
+- Native mono and distinct-eye synthetic stereo captures were inspected for
+  all promoted paths. The stable compute scan preserves source order and
+  differs from matched CPU captures only within repeated native-render noise.
+- The final default compute path also passes a physical Quest full-frame
+  multiview sample with one dispatch, three workgroups, both eye masks, and
+  three indirect draws.
+- Terrain-view tests, host checks, Wasm checks, Android XR release packaging,
+  and fixed/moving physical Quest validation pass.
+- Headed Wayland browser composition currently reports device destruction for
+  both the CPU control and compute candidate while the browser WebGPU host
+  probe passes. This is a controlled composition-lane failure, not evidence
+  that the compute pipeline alone fails; browser promotion remains withheld.
+
 ## Acceptance
 
-- [ ] Shared selectors preserve the current default and all client boundaries.
-- [ ] Timing instrumentation is opt-in and cumulative.
-- [ ] CPU cache hits avoid record materialization and comparison.
-- [ ] GPU resident mode performs no per-frame CPU compaction.
-- [ ] GPU compute uses bounded dispatches and no synchronous readback.
-- [ ] All modes publish exact memory/work ledgers.
-- [ ] Inspected mono/stereo/multiview/browser pixels preserve tree ownership.
-- [ ] Physical fixed and moving comparisons decide promotion or retention.
-- [ ] Living horizon and performance topics record the final priority.
+- [x] Shared selectors preserve client boundaries and explicit overrides.
+- [x] Timing instrumentation is opt-in and cumulative.
+- [x] CPU cache hits avoid record materialization and comparison.
+- [x] GPU resident mode performs no per-frame CPU compaction.
+- [x] GPU compute uses bounded dispatches and no synchronous readback.
+- [x] All modes publish exact memory/work ledgers.
+- [x] Inspected native mono/stereo plus physical Quest multiview preserve tree
+  ownership; browser promotion is explicitly withheld behind the controlled
+  lane failure.
+- [x] Physical fixed and moving comparisons decide promotion or retention.
+- [x] Living horizon and performance topics record the final priority.

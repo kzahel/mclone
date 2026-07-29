@@ -87,8 +87,8 @@ mod android {
     use mclone_app_runtime::session::{RemoteSessionEndpoint, SessionStartRequest};
     use mclone_app_runtime::startup_args::{
         RenderCompileCapacityRequest, RenderDistanceLimits, StartupArgState, StartupSceneOptions,
-        StartupWorldStorageProjection, format_optional_startup_path, parse_bool_arg,
-        parse_string_arg,
+        StartupWorldStorageProjection, TerrainLodTreeSubmission, format_optional_startup_path,
+        parse_bool_arg, parse_string_arg,
     };
     use mclone_app_runtime::{
         frame_pipeline_accounting::{
@@ -1065,7 +1065,13 @@ mod android {
     }
 
     fn android_xr_startup_scene_defaults() -> StartupSceneOptions {
-        StartupSceneOptions::default()
+        let mut scene = StartupSceneOptions::default();
+        // Fixed and moving Quest 3 measurements show that retained compute
+        // compaction trades a small amount of CPU for more GPU and app-frame
+        // headroom. Other clients retain the portable CPU-compacted default
+        // until their physical lanes establish the same balance.
+        scene.terrain_lod.tree_submission = TerrainLodTreeSubmission::GpuCompute;
+        scene
     }
 
     fn android_xr_scene_options_from_startup(
