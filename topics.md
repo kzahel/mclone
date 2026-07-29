@@ -251,3 +251,6 @@ series so `git log --grep "Topic: ..."` finds the whole chain.
 - `procedural-horizon-adaptive-topology` — retained seam-compatible horizon
   index-density curves, fixed Quest calibration, and opt-in shared
   frame-budget adaptation
+- `procedural-horizon-tree-submission` — selectable CPU cache, GPU-resident,
+  and compute/indirect proxy-tree visibility and submission experiments with
+  explicit CPU/GPU balance and memory evidence
