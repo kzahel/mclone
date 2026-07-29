@@ -215,9 +215,9 @@ impl Default for TerrainLodSettings {
             trees_enabled: true,
             textures_enabled: true,
             max_distance_blocks: None,
-            indexed_geometry: false,
-            tree_batching: false,
-            prepared_vertices: false,
+            indexed_geometry: true,
+            tree_batching: true,
+            prepared_vertices: true,
         }
     }
 }

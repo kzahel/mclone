@@ -213,6 +213,7 @@ fn vertex_main(
     return tree_vertex(input, vertex_index, 0u);
 }
 
+// MCLONE_MULTIVIEW_ENTRY_BEGIN
 @vertex
 fn vertex_multiview_main(
     input: TreeInstance,
@@ -221,6 +222,7 @@ fn vertex_multiview_main(
 ) -> VertexOutput {
     return tree_vertex(input, vertex_index, u32(view_index));
 }
+// MCLONE_MULTIVIEW_ENTRY_END
 
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {

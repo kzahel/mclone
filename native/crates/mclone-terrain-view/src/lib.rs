@@ -187,12 +187,48 @@ pub fn terrain_preview_render_wgsl(
         .expect("terrain preview render WGSL has one color transfer and transform marker")
 }
 
+pub fn terrain_preview_render_wgsl_for_device(
+    transform: mclone_render_color::RenderTargetColorTransform,
+    multiview: bool,
+) -> String {
+    let source = terrain_preview_render_wgsl(transform);
+    select_multiview_wgsl(source, multiview)
+}
+
 pub fn terrain_preview_tree_wgsl(
     transform: mclone_render_color::RenderTargetColorTransform,
 ) -> String {
     let source = mclone_render::fog::inject_fog_wgsl(TERRAIN_PREVIEW_TREE_WGSL);
     mclone_render_color::inject_target_color_transform_wgsl(&source, transform)
         .expect("terrain preview tree WGSL has one color transfer and transform marker")
+}
+
+pub fn terrain_preview_tree_wgsl_for_device(
+    transform: mclone_render_color::RenderTargetColorTransform,
+    multiview: bool,
+) -> String {
+    let source = terrain_preview_tree_wgsl(transform);
+    select_multiview_wgsl(source, multiview)
+}
+
+fn select_multiview_wgsl(mut source: String, multiview: bool) -> String {
+    if multiview {
+        return source;
+    }
+    const BEGIN: &str = "// MCLONE_MULTIVIEW_ENTRY_BEGIN";
+    const END: &str = "// MCLONE_MULTIVIEW_ENTRY_END";
+    while let Some(begin) = source.find(BEGIN) {
+        let end = source[begin..]
+            .find(END)
+            .map(|offset| begin + offset + END.len())
+            .expect("multiview WGSL entry marker has a matching end");
+        source.replace_range(begin..end, "");
+    }
+    assert!(
+        !source.contains("@builtin(view_index)"),
+        "non-multiview WGSL retains a view-index builtin"
+    );
+    source
 }
 
 fn write_field_constants(
@@ -1550,6 +1586,18 @@ mod tests {
         validate_shader(&render, "fragment_main");
         validate_shader(&tree, "vertex_main");
         validate_shader(&tree, "fragment_main");
+        let render_without_multiview = terrain_preview_render_wgsl_for_device(
+            mclone_render_color::RenderTargetColorTransform::Identity,
+            false,
+        );
+        let tree_without_multiview = terrain_preview_tree_wgsl_for_device(
+            mclone_render_color::RenderTargetColorTransform::Identity,
+            false,
+        );
+        assert!(!render_without_multiview.contains("@builtin(view_index)"));
+        assert!(!tree_without_multiview.contains("@builtin(view_index)"));
+        validate_shader(&render_without_multiview, "vertex_horizon_prepared_main");
+        validate_shader(&tree_without_multiview, "vertex_main");
     }
 
     #[test]

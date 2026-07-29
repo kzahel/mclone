@@ -351,10 +351,20 @@ async function assertOrdinaryPageHasNoObserver(context, targetUrl) {
   const ordinaryPage = await context.newPage();
   try {
     await ordinaryPage.goto(targetUrl.href, { waitUntil: "networkidle" });
-    await ordinaryPage.locator("#world-explorer-status").waitFor({
-      state: "hidden",
-      timeout: 30_000,
-    });
+    try {
+      await ordinaryPage.locator("#world-explorer-status").waitFor({
+        state: "hidden",
+        timeout: 30_000,
+      });
+    } catch (error) {
+      const status = await ordinaryPage.locator("#world-explorer-status")
+        .textContent()
+        .catch(() => null);
+      throw new Error(
+        `ordinary World Explorer startup did not finish: ${status ?? "missing status"}`,
+        { cause: error },
+      );
+    }
     const observerInstalled = await ordinaryPage.evaluate(
       () => "__MCLONE_WORLD_EXPLORER_SMOKE__" in globalThis,
     );
@@ -400,7 +410,12 @@ function assertFixedReady(value, stage) {
       || value.vegetationCommittedLevels !== 3
       || value.pendingRefills !== 0
       || value.drawnLevels !== 10
-      || value.fixedResidentBytes !== 128_867_704
+      || value.indexedGeometry !== true
+      || value.preparedVertices !== true
+      || value.preparedVertexDispatches !== 0
+      || value.preparedVertexFixedBytes !== 15_548_000
+      || value.treeBatching !== true
+      || value.fixedResidentBytes !== 144_538_456
       || value.pendingVegetationTiles !== 0
       || value.residentBytes <= 0) {
     throw new Error(`${stage} is not fixed and ready:\n${JSON.stringify(value, null, 2)}`);

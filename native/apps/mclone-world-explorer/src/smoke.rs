@@ -432,6 +432,29 @@ impl SmokeRecorder {
         let fields = capture
             .as_object_mut()
             .expect("a JSON object literal produces an object");
+        fields.insert("indexed_geometry".to_owned(), json!(stats.indexed_geometry));
+        fields.insert(
+            "prepared_vertices".to_owned(),
+            json!(stats.prepared_vertices),
+        );
+        fields.insert(
+            "prepared_vertex_dispatches".to_owned(),
+            json!(stats.prepared_vertex_dispatches),
+        );
+        fields.insert(
+            "prepared_vertex_dispatches_total".to_owned(),
+            json!(stats.prepared_vertex_dispatches_total),
+        );
+        fields.insert(
+            "prepared_vertex_fixed_bytes".to_owned(),
+            json!(stats.prepared_vertex_fixed_bytes),
+        );
+        fields.insert("tree_batching".to_owned(), json!(stats.tree_batching));
+        fields.insert(
+            "terrain_draw_calls".to_owned(),
+            json!(stats.terrain_draw_calls),
+        );
+        fields.insert("tree_draw_calls".to_owned(), json!(stats.tree_draw_calls));
         fields.insert(
             "tree_proxy_suppressed_instances".to_owned(),
             json!(stats.tree_proxy_suppressed_instances),
@@ -485,7 +508,7 @@ impl SmokeRecorder {
             .last_stats()
             .context("World Explorer smoke completed without frame statistics")?;
         let path = self.root.join("receipt.json");
-        let receipt = json!({
+        let mut receipt = json!({
             "schema": "mclone-world-explorer-smoke-v3",
             "target": self.target,
             "adapter": {
@@ -540,6 +563,26 @@ impl SmokeRecorder {
                 "orbit",
             ],
         });
+        let fields = receipt
+            .as_object_mut()
+            .expect("a JSON object literal produces an object");
+        fields.insert(
+            "indexed_geometry".to_owned(),
+            json!(final_stats.indexed_geometry),
+        );
+        fields.insert(
+            "prepared_vertices".to_owned(),
+            json!(final_stats.prepared_vertices),
+        );
+        fields.insert(
+            "prepared_vertex_dispatches_total".to_owned(),
+            json!(final_stats.prepared_vertex_dispatches_total),
+        );
+        fields.insert(
+            "prepared_vertex_fixed_bytes".to_owned(),
+            json!(final_stats.prepared_vertex_fixed_bytes),
+        );
+        fields.insert("tree_batching".to_owned(), json!(final_stats.tree_batching));
         std::fs::write(
             &path,
             serde_json::to_vec_pretty(&receipt)

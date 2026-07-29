@@ -937,6 +937,7 @@ fn vertex_main(
     return terrain_vertex(vertex_index, instance_index, 0u);
 }
 
+// MCLONE_MULTIVIEW_ENTRY_BEGIN
 @vertex
 fn vertex_multiview_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -945,6 +946,7 @@ fn vertex_multiview_main(
 ) -> VertexOutput {
     return terrain_vertex(vertex_index, instance_index, u32(view_index));
 }
+// MCLONE_MULTIVIEW_ENTRY_END
 
 @vertex
 fn vertex_horizon_indexed_main(
@@ -954,6 +956,7 @@ fn vertex_horizon_indexed_main(
     return terrain_indexed_vertex(vertex_index, instance_index, 0u);
 }
 
+// MCLONE_MULTIVIEW_ENTRY_BEGIN
 @vertex
 fn vertex_horizon_indexed_multiview_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -962,6 +965,7 @@ fn vertex_horizon_indexed_multiview_main(
 ) -> VertexOutput {
     return terrain_indexed_vertex(vertex_index, instance_index, u32(view_index));
 }
+// MCLONE_MULTIVIEW_ENTRY_END
 
 @vertex
 fn vertex_horizon_prepared_main(
@@ -971,6 +975,7 @@ fn vertex_horizon_prepared_main(
     return terrain_prepared_vertex(vertex_index, instance_index, 0u);
 }
 
+// MCLONE_MULTIVIEW_ENTRY_BEGIN
 @vertex
 fn vertex_horizon_prepared_multiview_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -979,6 +984,7 @@ fn vertex_horizon_prepared_multiview_main(
 ) -> VertexOutput {
     return terrain_prepared_vertex(vertex_index, instance_index, u32(view_index));
 }
+// MCLONE_MULTIVIEW_ENTRY_END
 
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {

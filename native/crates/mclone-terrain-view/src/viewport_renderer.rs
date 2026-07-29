@@ -36,8 +36,9 @@ use super::{
         TerrainHorizonBeginTransition, TerrainHorizonLevelPresentation, TerrainHorizonResourceTile,
     },
     mclone_tree_ownership_snapshot, parse_samples, terrain_preview_compute_wgsl,
-    terrain_preview_focus_y_for_profile, terrain_preview_render_wgsl, terrain_preview_tree_wgsl,
-    viewport_uniform_bytes_for_request, viewport_uniform_bytes_for_request_with_presentation,
+    terrain_preview_focus_y_for_profile, terrain_preview_render_wgsl_for_device,
+    terrain_preview_tree_wgsl_for_device, viewport_uniform_bytes_for_request,
+    viewport_uniform_bytes_for_request_with_presentation,
 };
 
 pub const TERRAIN_PREVIEW_MATERIAL_UV_COUNT: usize = 256;
@@ -1397,16 +1398,20 @@ impl TerrainViewportRenderer {
             label: Some("mclone_terrain_viewport_compute_shader"),
             source: wgpu::ShaderSource::Wgsl(terrain_preview_compute_wgsl().into()),
         });
+        let multiview_enabled = pipeline_set == TerrainViewportPipelineSet::Horizon
+            && device.features().contains(wgpu::Features::MULTIVIEW);
         let render_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_terrain_viewport_render_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                terrain_preview_render_wgsl(target_color_transform).into(),
+                terrain_preview_render_wgsl_for_device(target_color_transform, multiview_enabled)
+                    .into(),
             ),
         });
         let tree_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_terrain_viewport_tree_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                terrain_preview_tree_wgsl(target_color_transform).into(),
+                terrain_preview_tree_wgsl_for_device(target_color_transform, multiview_enabled)
+                    .into(),
             ),
         });
         let compute_pipeline_layout =
@@ -1582,8 +1587,6 @@ impl TerrainViewportRenderer {
                     cache: None,
                 })
             });
-        let multiview_enabled = pipeline_set == TerrainViewportPipelineSet::Horizon
-            && device.features().contains(wgpu::Features::MULTIVIEW);
         let horizon_multiview_render_pipeline = multiview_enabled.then(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mclone_terrain_horizon_multiview_render_pipeline"),
@@ -3149,7 +3152,7 @@ impl TerrainHorizonRenderer {
             1,
             true,
             true,
-            false,
+            true,
             vegetation_executor,
             target_color_transform,
         )
