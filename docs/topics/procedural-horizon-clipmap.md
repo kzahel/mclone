@@ -286,12 +286,32 @@ and returns to zero settled dispatches. Mono, per-eye, array-per-eye, and
 multiview paths pass.
 
 This does not make the fixed full-quality altitude stress view meet 72 Hz.
-The prepared row remains GPU/blocking-heavy, so command reuse is deferred
-until per-pass GPU attribution can distinguish remaining vertex, fragment,
-terrain-encoding, and exact-composition cost. Chrome also requires the shared
-shader source to omit multiview-only entry points when `MULTIVIEW` is absent;
-the browser runtime now selects that compatible source without changing the
-Quest multiview pipeline.
+Tactical
+[`284`](../tactical/284-opt-in-gpu-pass-attribution.md) now resolves the
+next owner with opt-in asynchronous Quest timestamps. Two tree-enabled repeats
+put the combined horizon at `9.294–9.619ms`, about 95% of labelled GPU work,
+and agree with Meta app GPU within `0.221ms`. Trees-off leaves the same
+latest-eye ground submission and still measures `8.952ms`; proxy trees add
+about `0.50ms` GPU and are not the binding GPU owner.
+
+The next renderer experiment is a small seam-compatible `1x/2x/4x` topology
+ladder for outer or projected-small levels. The current latest eye submits 53
+copies of an 8,192-triangle grid, or 1,302,528 indices and 223,925 logical
+vertices; stereo approaches 0.87 million ground triangles. Hold exact
+coverage, silhouette, and seam pixels fixed while measuring that ladder.
+Do not split the combined tiled render pass for attribution: Quest in-pass
+timestamp writes were tested and did not bracket deferred raster completion.
+
+The same trees-off control exposes an independent CPU cache opportunity.
+Tree-enabled repeats average `7.713ms` render-thread CPU versus `4.635ms`
+without trees even though batching settles at three draws and zero uploads.
+Cache the two compacted eye products by committed vegetation/ownership
+generations and visibility instead of rematerializing and byte-comparing their
+instance vectors every frame.
+
+Chrome also requires the shared shader source to omit multiview-only entry
+points when `MULTIVIEW` is absent; the browser runtime selects that compatible
+source without changing the Quest multiview pipeline.
 
 That corrective review accepted one additional live-source limitation. The
 detached canonical renderer separates exact natural-tree meshes and enforces

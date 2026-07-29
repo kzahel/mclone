@@ -347,12 +347,13 @@ Tactical [`179`](../tactical/179-composable-world-presentation-and-live-preview-
 
 ### HP-2: Reuse Procedural-Horizon Vertex Work
 
-**Priority: follow-up attribution. Status: indexed terrain, batched proxy
-trees, and prepared vertices are promoted by Tactical
+**Priority: immediate measured optimization. Status: indexed terrain, batched
+proxy trees, and prepared vertices are promoted by Tactical
 [`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
-on 2026-07-29. The full fixed-altitude stress view remains above 72 Hz and now
-needs per-pass GPU attribution. Scope: shared `mclone-terrain-view` rendering,
-not Quest-only policy.**
+on 2026-07-29. Tactical
+[`284`](../tactical/284-opt-in-gpu-pass-attribution.md) now identifies the
+full fixed-altitude stress view's binding GPU and adjacent CPU owners. Scope:
+shared `mclone-terrain-view` rendering, not Quest-only policy.**
 
 One shared 49,152-byte `u16` grid now submits the same 24,576 indices against
 4,225 logical vertices per tile. The alternating fixed Quest mean saves about
@@ -384,14 +385,36 @@ over-period frames from `27.7%` to `21.6%`. It prepares 117 entering or
 seam-role tiles in 30 seconds, about 3.9 per second, with no settled
 dispatches. This clears the refill-tail promotion gate.
 
-The fixed prepared row still spends `8.379ms` blocked and reports `9.513ms`
-app GPU versus `7.348ms` thread CPU. Do not assume render bundles or broader
-terrain batching are next: command encoding is not yet the dominant measured
-owner. Add per-pass GPU timing or an equivalent bounded attribution lane.
-If terrain encoding is material, test stable render bundles or an addressable
-descriptor arena. If vertex work remains material, expand only measured
-view-independent prepared facts. If fragment work dominates, optimize the
-specific accepted shading stage rather than reducing quality speculatively.
+Tactical 284 adds strictly opt-in, bounded asynchronous pass timestamps across
+window and XR paths. In two fixed-pose full-horizon Quest repeats, the labelled
+GPU total is `9.787–10.151ms` and differs from Meta app GPU by only
+`-0.128` to `+0.221ms`. The combined procedural-horizon pass is
+`9.294–9.619ms`, about 95% of labelled work. Sky, exact opaque/translucent,
+and two actors total about `0.49–0.53ms`; settled prepared compute is normally
+absent.
+
+The matched trees-off row leaves the latest-eye ground submission unchanged
+at 53 draws, 1,302,528 indices, and 223,925 logical vertices. It still spends
+`8.952ms` in the horizon pass. Proxy trees contribute about `0.50ms` GPU
+across the two repeats and are not the binding GPU owner.
+
+Do not prioritize render bundles or broader draw submission reuse for the
+ground path. The next GPU experiment is a bounded seam-compatible topology
+ladder: prebuild `1x/2x/4x` index grids and use fewer cells for
+outer/projected-small levels while holding exact coverage, silhouettes, and
+seam pixels constant. The current 53 copies of an 8,192-triangle grid approach
+0.87 million ground triangles across stereo. Cost scaling with the topology
+ladder is also the safest next vertex/raster-versus-fragment discriminator;
+Quest in-pass timestamp writes were measured and rejected because they did not
+bracket deferred tiled raster completion.
+
+Trees retain a separate CPU target. Two enabled repeats average `7.713ms`
+render-thread CPU versus `4.635ms` with trees disabled even though the settled
+tree product has three draws and no uploads. The per-eye path currently
+rematerializes and byte-compares the compacted instance vector every frame.
+Key both bounded eye products by committed vegetation/ownership generations
+and visibility, prepare them once per frame, and reuse unchanged bytes before
+considering a tree-quality reduction.
 
 ## Current Baseline
 
