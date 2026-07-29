@@ -81,6 +81,9 @@ pub struct SceneTerrainViewDiagnostics {
     pub tree_compute_prepare_cpu_micros_total: u64,
     pub tree_encode_cpu_micros_total: u64,
     pub tree_diagnostics_cpu_micros_total: u64,
+    pub tree_diagnostics_rebuild_cpu_micros_total: u64,
+    pub tree_diagnostics_cache_hits_total: u64,
+    pub tree_diagnostics_cache_misses_total: u64,
     pub tree_cache_hits_total: u64,
     pub tree_cache_misses_total: u64,
     pub tree_materialized_instances_total: u64,
@@ -704,6 +707,12 @@ impl SceneTerrainViewState {
         self.diagnostics.tree_encode_cpu_micros_total = stats.tree_encode_cpu_micros_total;
         self.diagnostics.tree_diagnostics_cpu_micros_total =
             stats.tree_diagnostics_cpu_micros_total;
+        self.diagnostics.tree_diagnostics_rebuild_cpu_micros_total =
+            stats.tree_diagnostics_rebuild_cpu_micros_total;
+        self.diagnostics.tree_diagnostics_cache_hits_total =
+            stats.tree_diagnostics_cache_hits_total;
+        self.diagnostics.tree_diagnostics_cache_misses_total =
+            stats.tree_diagnostics_cache_misses_total;
         self.diagnostics.tree_cache_hits_total = stats.tree_cache_hits_total;
         self.diagnostics.tree_cache_misses_total = stats.tree_cache_misses_total;
         self.diagnostics.tree_materialized_instances_total =

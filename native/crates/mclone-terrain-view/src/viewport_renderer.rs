@@ -18,7 +18,8 @@ use mclone_worldgen::terrain_preview::{
     ValidatedTerrainPreviewRequest, terrain_preview_gpu_compile_work,
 };
 use mclone_worldgen::terrain_vegetation::{
-    TerrainVegetationSourceIdentity, terrain_vegetation_coverage_receipt,
+    TerrainVegetationCoverageReceipt, TerrainVegetationSourceIdentity,
+    terrain_vegetation_coverage_receipt,
 };
 
 use super::{
@@ -294,6 +295,9 @@ pub struct TerrainHorizonFrameStats {
     pub tree_compute_prepare_cpu_micros_total: u64,
     pub tree_encode_cpu_micros_total: u64,
     pub tree_diagnostics_cpu_micros_total: u64,
+    pub tree_diagnostics_rebuild_cpu_micros_total: u64,
+    pub tree_diagnostics_cache_hits_total: u64,
+    pub tree_diagnostics_cache_misses_total: u64,
     pub tree_cache_hits_total: u64,
     pub tree_cache_misses_total: u64,
     pub tree_materialized_instances_total: u64,
@@ -3235,6 +3239,31 @@ struct TerrainHorizonTreeComputeCache {
     valid: bool,
 }
 
+#[derive(Clone, Copy, Default)]
+struct TerrainHorizonTreeDiagnosticsProduct {
+    tree_instance_count: u32,
+    tree_proxy_suppressed_instances: u32,
+    tree_proxy_suppressed_records: u32,
+    tree_proxy_missing_exact_records: u32,
+    tree_proxy_missing_proxy_records: u32,
+    vegetation_ready_tiles: u32,
+    vegetation_receipt: Option<TerrainVegetationCoverageReceipt>,
+}
+
+#[derive(Default)]
+struct TerrainHorizonTreeDiagnosticsCache {
+    valid: bool,
+    source_generation: u64,
+    product: TerrainHorizonTreeDiagnosticsProduct,
+}
+
+fn terrain_horizon_tree_diagnostics_cache_key_matches(
+    cache: &TerrainHorizonTreeDiagnosticsCache,
+    source_generation: u64,
+) -> bool {
+    cache.valid && cache.source_generation == source_generation
+}
+
 pub struct TerrainHorizonRenderer {
     renderer: TerrainViewportRenderer,
     clipmap: TerrainClipmap,
@@ -3268,6 +3297,9 @@ pub struct TerrainHorizonRenderer {
     tree_compute_prepare_cpu_micros_total: u64,
     tree_encode_cpu_micros_total: u64,
     tree_diagnostics_cpu_micros_total: u64,
+    tree_diagnostics_rebuild_cpu_micros_total: u64,
+    tree_diagnostics_cache_hits_total: u64,
+    tree_diagnostics_cache_misses_total: u64,
     tree_cache_hits_total: u64,
     tree_cache_misses_total: u64,
     tree_materialized_instances_total: u64,
@@ -3276,6 +3308,7 @@ pub struct TerrainHorizonRenderer {
     tree_resident_cache: TerrainHorizonTreeResidentCache,
     tree_compute_cache: TerrainHorizonTreeComputeCache,
     tree_compute_dispatches_total: u64,
+    tree_diagnostics_cache: TerrainHorizonTreeDiagnosticsCache,
     topology: super::TerrainHorizonTopology,
     tree_batch_caches: [TerrainHorizonTreeBatchCache; 2],
     active_tree_batch_cache: Option<usize>,
@@ -3304,6 +3337,7 @@ impl TerrainHorizonRenderer {
     fn invalidate_tree_source(&mut self) {
         self.tree_source_generation = self.tree_source_generation.saturating_add(1);
         self.active_tree_batch_cache = None;
+        self.tree_diagnostics_cache.valid = false;
     }
 
     pub fn set_topology(
@@ -3592,6 +3626,9 @@ impl TerrainHorizonRenderer {
             tree_compute_prepare_cpu_micros_total: 0,
             tree_encode_cpu_micros_total: 0,
             tree_diagnostics_cpu_micros_total: 0,
+            tree_diagnostics_rebuild_cpu_micros_total: 0,
+            tree_diagnostics_cache_hits_total: 0,
+            tree_diagnostics_cache_misses_total: 0,
             tree_cache_hits_total: 0,
             tree_cache_misses_total: 0,
             tree_materialized_instances_total: 0,
@@ -3600,6 +3637,7 @@ impl TerrainHorizonRenderer {
             tree_resident_cache: Default::default(),
             tree_compute_cache: Default::default(),
             tree_compute_dispatches_total: 0,
+            tree_diagnostics_cache: Default::default(),
             topology,
             tree_batch_caches: Default::default(),
             active_tree_batch_cache: None,
@@ -4969,57 +5007,12 @@ impl TerrainHorizonRenderer {
             .map(|level| level.tiles.len() as u32)
             .sum();
         let tree_diagnostics_started = self.tree_stage_timings.then(Instant::now);
-        let vegetation_resources = vegetation_levels
-            .iter()
-            .filter(|level| {
-                level.snapshot.sample_spacing <= TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING
-            })
-            .flat_map(|level| level.tiles.iter())
-            .collect::<Vec<_>>();
-        let tree_instance_count = vegetation_resources.iter().fold(0_u32, |count, resource| {
-            count.saturating_add(self.slots[resource.resource_slot as usize].tree_instance_count)
-        });
-        let tree_proxy_suppressed_instances =
-            vegetation_resources.iter().fold(0_u32, |count, resource| {
-                count.saturating_add(
-                    self.slots[resource.resource_slot as usize].tree_suppressed_instance_count,
-                )
-            });
-        let resident_tree_ids = vegetation_resources
-            .iter()
-            .filter_map(|resource| {
-                self.slots[resource.resource_slot as usize]
-                    .vegetation
-                    .as_ref()
-            })
-            .flat_map(|vegetation| vegetation.occurrences())
-            .copied()
-            .map(McloneTreeOccurrenceId::from)
-            .collect::<BTreeSet<_>>();
-        let tree_proxy_suppressed_records = self
-            .exact_owned_tree_ids
-            .intersection(&resident_tree_ids)
-            .count()
-            .try_into()
-            .unwrap_or(u32::MAX);
-        let tree_proxy_missing_exact_records = self
-            .exact_owned_tree_ids
-            .difference(&resident_tree_ids)
-            .count()
-            .try_into()
-            .unwrap_or(u32::MAX);
-        let proxy_owned_tree_ids = self
-            .tree_ownership
-            .as_ref()
-            .into_iter()
-            .flat_map(BoundedRepresentationOwnershipSnapshot::approximate_owned_ids)
-            .copied()
-            .collect::<BTreeSet<_>>();
-        let tree_proxy_missing_proxy_records = proxy_owned_tree_ids
-            .difference(&resident_tree_ids)
-            .count()
-            .try_into()
-            .unwrap_or(u32::MAX);
+        let tree_diagnostics = self.tree_diagnostics_product(&vegetation_levels)?;
+        let tree_instance_count = tree_diagnostics.tree_instance_count;
+        let tree_proxy_suppressed_instances = tree_diagnostics.tree_proxy_suppressed_instances;
+        let tree_proxy_suppressed_records = tree_diagnostics.tree_proxy_suppressed_records;
+        let tree_proxy_missing_exact_records = tree_diagnostics.tree_proxy_missing_exact_records;
+        let tree_proxy_missing_proxy_records = tree_diagnostics.tree_proxy_missing_proxy_records;
         let tree_proxy_vertex_count =
             tree_instance_count.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE);
         let vertex_count = terrain_submitted_vertices.saturating_add(
@@ -5082,14 +5075,7 @@ impl TerrainHorizonRenderer {
         let resident_bytes = fixed_resident_bytes
             .saturating_add(vegetation_bytes)
             .saturating_add(tree_batch_resident_bytes);
-        let vegetation_ready_tiles = vegetation_resources
-            .iter()
-            .filter(|resource| {
-                self.slots[resource.resource_slot as usize]
-                    .vegetation
-                    .is_some()
-            })
-            .count() as u32;
+        let vegetation_ready_tiles = tree_diagnostics.vegetation_ready_tiles;
         let (pending_vegetation_tiles, vegetation_settled) = self
             .vegetation_coordinator
             .as_ref()
@@ -5110,7 +5096,8 @@ impl TerrainHorizonRenderer {
                 (pending, settled)
             })
             .unwrap_or((0, true));
-        let vegetation_service = self.vegetation_service_stats(&vegetation_levels)?;
+        let vegetation_service =
+            self.vegetation_service_stats(tree_diagnostics.vegetation_receipt)?;
         if vegetation_service.record_count
             != tree_instance_count.saturating_add(tree_proxy_suppressed_instances)
         {
@@ -5205,6 +5192,10 @@ impl TerrainHorizonRenderer {
             tree_compute_prepare_cpu_micros_total: self.tree_compute_prepare_cpu_micros_total,
             tree_encode_cpu_micros_total: self.tree_encode_cpu_micros_total,
             tree_diagnostics_cpu_micros_total: self.tree_diagnostics_cpu_micros_total,
+            tree_diagnostics_rebuild_cpu_micros_total: self
+                .tree_diagnostics_rebuild_cpu_micros_total,
+            tree_diagnostics_cache_hits_total: self.tree_diagnostics_cache_hits_total,
+            tree_diagnostics_cache_misses_total: self.tree_diagnostics_cache_misses_total,
             tree_cache_hits_total: self.tree_cache_hits_total,
             tree_cache_misses_total: self.tree_cache_misses_total,
             tree_materialized_instances_total: self.tree_materialized_instances_total,
@@ -5259,9 +5250,121 @@ impl TerrainHorizonRenderer {
         })
     }
 
+    fn tree_diagnostics_product(
+        &mut self,
+        levels: &[TerrainHorizonLevelPresentation],
+    ) -> Result<TerrainHorizonTreeDiagnosticsProduct, String> {
+        if terrain_horizon_tree_diagnostics_cache_key_matches(
+            &self.tree_diagnostics_cache,
+            self.tree_source_generation,
+        ) {
+            self.tree_diagnostics_cache_hits_total =
+                self.tree_diagnostics_cache_hits_total.saturating_add(1);
+            return Ok(self.tree_diagnostics_cache.product);
+        }
+        self.tree_diagnostics_cache_misses_total =
+            self.tree_diagnostics_cache_misses_total.saturating_add(1);
+        let rebuild_started = self.tree_stage_timings.then(Instant::now);
+        let vegetation_resources = levels
+            .iter()
+            .filter(|level| {
+                level.snapshot.sample_spacing <= TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING
+            })
+            .flat_map(|level| level.tiles.iter())
+            .collect::<Vec<_>>();
+        let tree_instance_count = vegetation_resources.iter().fold(0_u32, |count, resource| {
+            count.saturating_add(self.slots[resource.resource_slot as usize].tree_instance_count)
+        });
+        let tree_proxy_suppressed_instances =
+            vegetation_resources.iter().fold(0_u32, |count, resource| {
+                count.saturating_add(
+                    self.slots[resource.resource_slot as usize].tree_suppressed_instance_count,
+                )
+            });
+        let resident_tree_ids = vegetation_resources
+            .iter()
+            .filter_map(|resource| {
+                self.slots[resource.resource_slot as usize]
+                    .vegetation
+                    .as_ref()
+            })
+            .flat_map(|vegetation| vegetation.occurrences())
+            .copied()
+            .map(McloneTreeOccurrenceId::from)
+            .collect::<BTreeSet<_>>();
+        let tree_proxy_suppressed_records = self
+            .exact_owned_tree_ids
+            .intersection(&resident_tree_ids)
+            .count()
+            .try_into()
+            .unwrap_or(u32::MAX);
+        let tree_proxy_missing_exact_records = self
+            .exact_owned_tree_ids
+            .difference(&resident_tree_ids)
+            .count()
+            .try_into()
+            .unwrap_or(u32::MAX);
+        let proxy_owned_tree_ids = self
+            .tree_ownership
+            .as_ref()
+            .into_iter()
+            .flat_map(BoundedRepresentationOwnershipSnapshot::approximate_owned_ids)
+            .copied()
+            .collect::<BTreeSet<_>>();
+        let tree_proxy_missing_proxy_records = proxy_owned_tree_ids
+            .difference(&resident_tree_ids)
+            .count()
+            .try_into()
+            .unwrap_or(u32::MAX);
+        let vegetation_ready_tiles = vegetation_resources
+            .iter()
+            .filter(|resource| {
+                self.slots[resource.resource_slot as usize]
+                    .vegetation
+                    .is_some()
+            })
+            .count()
+            .try_into()
+            .unwrap_or(u32::MAX);
+        let vegetation_receipt = self
+            .vegetation_coordinator
+            .as_ref()
+            .map(|coordinator| {
+                terrain_vegetation_coverage_receipt(
+                    coordinator.source(),
+                    vegetation_resources.iter().filter_map(|resource| {
+                        self.slots[resource.resource_slot as usize]
+                            .vegetation
+                            .as_ref()
+                    }),
+                )
+            })
+            .transpose()?;
+        let product = TerrainHorizonTreeDiagnosticsProduct {
+            tree_instance_count,
+            tree_proxy_suppressed_instances,
+            tree_proxy_suppressed_records,
+            tree_proxy_missing_exact_records,
+            tree_proxy_missing_proxy_records,
+            vegetation_ready_tiles,
+            vegetation_receipt,
+        };
+        self.tree_diagnostics_cache = TerrainHorizonTreeDiagnosticsCache {
+            valid: true,
+            source_generation: self.tree_source_generation,
+            product,
+        };
+        if let Some(started) = rebuild_started {
+            self.tree_diagnostics_rebuild_cpu_micros_total = self
+                .tree_diagnostics_rebuild_cpu_micros_total
+                .saturating_add(started.elapsed().as_micros().try_into().unwrap_or(u64::MAX));
+        }
+        Ok(product)
+    }
+
     fn vegetation_service_stats(
         &self,
-        levels: &[TerrainHorizonLevelPresentation],
+        receipt: Option<TerrainVegetationCoverageReceipt>,
     ) -> Result<TerrainHorizonVegetationServiceStats, String> {
         let Some(coordinator) = self.vegetation_coordinator.as_ref() else {
             return Ok(TerrainHorizonVegetationServiceStats {
@@ -5271,20 +5374,9 @@ impl TerrainHorizonRenderer {
         };
         let diagnostics = coordinator.diagnostics();
         let source = coordinator.source();
-        let receipt = terrain_vegetation_coverage_receipt(
-            source,
-            levels
-                .iter()
-                .filter(|level| {
-                    level.snapshot.sample_spacing <= TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING
-                })
-                .flat_map(|level| level.tiles.iter())
-                .filter_map(|resource| {
-                    self.slots[resource.resource_slot as usize]
-                        .vegetation
-                        .as_ref()
-                }),
-        )?;
+        let receipt = receipt.ok_or_else(|| {
+            "terrain vegetation diagnostics cache is missing its coverage receipt".to_owned()
+        })?;
         let executor = diagnostics.executor;
         Ok(TerrainHorizonVegetationServiceStats {
             enabled: true,
@@ -6185,6 +6277,25 @@ mod tests {
             7,
             true,
             &[0, 1, 3],
+        ));
+    }
+
+    #[test]
+    fn tree_diagnostics_cache_key_requires_current_source_generation() {
+        let mut cache = TerrainHorizonTreeDiagnosticsCache {
+            valid: true,
+            source_generation: 7,
+            ..Default::default()
+        };
+        assert!(terrain_horizon_tree_diagnostics_cache_key_matches(
+            &cache, 7
+        ));
+        assert!(!terrain_horizon_tree_diagnostics_cache_key_matches(
+            &cache, 8
+        ));
+        cache.valid = false;
+        assert!(!terrain_horizon_tree_diagnostics_cache_key_matches(
+            &cache, 7
         ));
     }
 

@@ -5511,7 +5511,7 @@ mod android {
                 start_horizon.tree_proxy_vertex_count,
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=start enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=start enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} diagnostics_rebuild_cpu_us_total={} diagnostics_cache_hits_total={} diagnostics_cache_misses_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
                 start_horizon.tree_stage_timings,
                 start_horizon.tree_visibility_cpu_micros_total,
                 start_horizon.tree_cache_key_cpu_micros_total,
@@ -5520,6 +5520,9 @@ mod android {
                 start_horizon.tree_compute_prepare_cpu_micros_total,
                 start_horizon.tree_encode_cpu_micros_total,
                 start_horizon.tree_diagnostics_cpu_micros_total,
+                start_horizon.tree_diagnostics_rebuild_cpu_micros_total,
+                start_horizon.tree_diagnostics_cache_hits_total,
+                start_horizon.tree_diagnostics_cache_misses_total,
                 start_horizon.tree_cache_hits_total,
                 start_horizon.tree_cache_misses_total,
                 start_horizon.tree_materialized_instances_total,
@@ -5569,7 +5572,7 @@ mod android {
                 latest_horizon.tree_proxy_vertex_count,
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=latest enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TREE_STAGES phase=latest enabled={} visibility_cpu_us_total={} cache_key_cpu_us_total={} materialize_cpu_us_total={} resident_rebuild_cpu_us_total={} compute_prepare_cpu_us_total={} encode_cpu_us_total={} diagnostics_cpu_us_total={} diagnostics_rebuild_cpu_us_total={} diagnostics_cache_hits_total={} diagnostics_cache_misses_total={} cache_hits_total={} cache_misses_total={} materialized_instances_total={} materialized_bytes_total={} resident_rebuilds_total={} resident_source_bytes={} resident_capacity_bytes={} submitted_instances={} compute_dispatches={} compute_dispatches_total={} compute_workgroups={} compute_invocations={} compute_output_capacity_bytes={} compute_indirect_bytes={}",
                 latest_horizon.tree_stage_timings,
                 latest_horizon.tree_visibility_cpu_micros_total,
                 latest_horizon.tree_cache_key_cpu_micros_total,
@@ -5578,6 +5581,9 @@ mod android {
                 latest_horizon.tree_compute_prepare_cpu_micros_total,
                 latest_horizon.tree_encode_cpu_micros_total,
                 latest_horizon.tree_diagnostics_cpu_micros_total,
+                latest_horizon.tree_diagnostics_rebuild_cpu_micros_total,
+                latest_horizon.tree_diagnostics_cache_hits_total,
+                latest_horizon.tree_diagnostics_cache_misses_total,
                 latest_horizon.tree_cache_hits_total,
                 latest_horizon.tree_cache_misses_total,
                 latest_horizon.tree_materialized_instances_total,
