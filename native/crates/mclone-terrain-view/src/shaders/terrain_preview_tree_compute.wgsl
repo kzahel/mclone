@@ -33,7 +33,7 @@ var<storage, read_write> output_instances: array<TreeInstance>;
 @group(0) @binding(3)
 var<storage, read_write> indirect_args: array<DrawIndirectArgs>;
 
-var<workgroup> prefix_counts: array<u32, 64>;
+var<workgroup> prefix_counts: array<u32, 256>;
 var<workgroup> group_output_count: u32;
 
 fn tree_bounds(instance: TreeInstance) -> array<vec3<f32>, 2> {
@@ -145,7 +145,7 @@ fn tree_view_mask(instance: TreeInstance, params: TreeComputeParams) -> u32 {
     return view_mask;
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn compute_main(
     @builtin(local_invocation_id) local_invocation: vec3<u32>,
     @builtin(workgroup_id) workgroup: vec3<u32>,
@@ -161,7 +161,7 @@ fn compute_main(
         group_output_count = 0u;
     }
     workgroupBarrier();
-    for (var chunk_start = 0u; chunk_start < instance_count; chunk_start += 64u) {
+    for (var chunk_start = 0u; chunk_start < instance_count; chunk_start += 256u) {
         let candidate_index = chunk_start + local_index;
         var view_mask = 0u;
         if candidate_index < instance_count {
@@ -171,7 +171,7 @@ fn compute_main(
         }
         prefix_counts[local_index] = select(0u, 1u, view_mask != 0u);
         workgroupBarrier();
-        for (var offset = 1u; offset < 64u; offset *= 2u) {
+        for (var offset = 1u; offset < 256u; offset *= 2u) {
             var preceding = 0u;
             if local_index >= offset {
                 preceding = prefix_counts[local_index - offset];
@@ -193,7 +193,7 @@ fn compute_main(
         }
         workgroupBarrier();
         if local_index == 0u {
-            let chunk_count = min(64u, instance_count - chunk_start);
+            let chunk_count = min(256u, instance_count - chunk_start);
             group_output_count += prefix_counts[chunk_count - 1u];
         }
         workgroupBarrier();
