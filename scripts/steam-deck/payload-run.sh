@@ -269,6 +269,9 @@ run_matrix_case()
             --render-compile-workers "$compile_workers" \
             --render-compile-max-pending-jobs "$compile_max_pending"
     fi
+    if [ "$MODE" = perf-matrix-attribution ]; then
+        set -- "$@" --gpu-timestamps
+    fi
     if [ -n "$MATRIX_SECONDS" ]; then
         set -- "$@" --window-frame-report-seconds "$MATRIX_SECONDS"
     else

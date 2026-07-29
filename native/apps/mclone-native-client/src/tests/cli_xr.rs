@@ -74,9 +74,36 @@ fn cli_parses_xr_mclone_smoke_options() {
                 debug_ui_screen: None,
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
         }
     );
+}
+
+#[test]
+fn cli_enables_xr_gpu_timestamps_only_when_requested() {
+    let cli = Cli::parse([
+        "--xr-mclone-smoke".to_owned(),
+        "--gpu-timestamps".to_owned(),
+    ])
+    .unwrap();
+    assert!(matches!(
+        cli,
+        Cli::XrMcloneSmoke {
+            options: XrMcloneSmokeOptions {
+                gpu_timestamps: true,
+                ..
+            },
+        }
+    ));
+}
+
+#[test]
+fn cli_rejects_gpu_timestamps_for_clear_smoke() {
+    let error = Cli::parse(["--xr-clear-smoke".to_owned(), "--gpu-timestamps".to_owned()])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("--gpu-timestamps applies only"));
 }
 
 #[test]
@@ -99,6 +126,7 @@ fn cli_parses_xr_view_pose_default() {
                 debug_ui_screen: None,
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
         }
     );
@@ -125,6 +153,7 @@ fn cli_parses_xr_underwater_mode() {
                 debug_ui_screen: None,
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
         }
     );
@@ -151,6 +180,7 @@ fn cli_parses_xr_debug_ui_screen() {
                 debug_ui_screen: Some(XrDebugUiScreen::Controls),
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
         }
     );
@@ -200,6 +230,7 @@ fn cli_parses_xr_forever_smoke_options() {
                 debug_ui_screen: None,
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
         }
     );
@@ -311,6 +342,7 @@ fn cli_parses_desktop_xr_persistent_with_window_by_default() {
                 debug_ui_screen: None,
                 render_mode: XrRenderModeOption::DualPerEye,
                 render_mode_cycle: false,
+                gpu_timestamps: false,
             },
             window: true,
             start_intent: WindowStartIntent::Menu,

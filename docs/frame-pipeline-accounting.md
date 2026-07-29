@@ -326,43 +326,46 @@ configured upload cap clamps that grant rather than creating another policy.
 
 | Lane | Frame budget source | CPU attribution | GPU time authority |
 |---|---|---|---|
-| Desktop flat | monitor refresh / FPS cap (exists) | `Instant` spans + thread-CPU clock (extend to macOS/Windows) | wgpu timestamp queries (new) |
+| Desktop flat | monitor refresh / FPS cap (exists) | `Instant` spans + thread-CPU clock (extend to macOS/Windows) | opt-in wgpu timestamp queries |
 | Quest / Android XR | `XR_FB_display_refresh_rate` (exists) | `xrWaitFrame` subtraction + `CLOCK_THREAD_CPUTIME_ID` (exists) | `XR_META_performance_metrics` (exists; promote from one-shot probe) |
-| Headless / benchmarks | `target_hz` lane config (exists) | same as desktop | wgpu timestamp queries (new) |
+| Headless / benchmarks | `target_hz` lane config (exists) | same as desktop | explicit calibration or opt-in wgpu timestamp queries |
 | Web / WASM | rAF-derived | `performance.now` wall only | unsupported capability for now |
 
-### GPU Time Is Currently Unmeasured
+### GPU Timestamp Attribution
 
-`optional_gpu_features` (`native/crates/mclone-render/src/gpu_util.rs`)
-requests `wgpu::Features::TIMESTAMP_QUERY` when the adapter offers it, and
-nothing consumes it: there are no query sets, `write_timestamp`, or
-`timestamp_writes` sites outside vendored `wgpu-hal`. Every current "GPU"
-number — `device_poll_ms`, submit/poll waits, present time — is a CPU-side
-blocking measurement, which tactical 131 already flags as synchronization
-stalls rather than GPU cost. The only true GPU-time source in the tree is the
-Quest `XR_META_performance_metrics` probe
-(`native/apps/mclone-android-xr-client/src/perf_metrics.rs`), opt-in and
-one-shot.
+Tacticals
+[`144`](tactical/144-frame-pipeline-accounting-instrumentation.md) and
+[`284`](tactical/284-opt-in-gpu-pass-attribution.md) implement the current
+shape:
 
-Target shape:
-
-- wgpu timestamp layer for supported desktop backends: pass-boundary
-  `timestamp_writes`
-  (whole-pass, not per-draw), a query/resolve pool sized to frames in flight,
-  asynchronous readback only — results are allowed to be one or two frames
-  late, which the accounting model already tolerates. "Desktop" is two
-  backends in practice — Metal on the macOS host and Vulkan/DX12 on the
-  Windows host — and the layer is not done until both are validated, since
-  timestamp support and granularity differ per backend;
+- `TIMESTAMP_QUERY` is never requested by ordinary product or benchmark
+  device creation. Native window, desktop OpenXR, and Android OpenXR require
+  the explicit `--gpu-timestamps` debug flag; the standalone accounting
+  calibration requests it directly.
+- Supported native paths use whole render/compute-pass timestamp writes, four
+  query/readback slots, bounded retained samples, `map_async`, and non-blocking
+  device polling. A full ring drops a diagnostic sample instead of waiting.
+  Live capture exposes no synchronous readback API; only the standalone
+  one-shot calibration waits for its result.
+- Pass labels cover sky, exact opaque/translucent terrain, the procedural
+  horizon, horizon refill/prepared compute, actors, and UI. Duplicate
+  per-eye labels are summed into one frame sample; multiview supplies one
+  two-layer sample.
+- Missing `TIMESTAMP_QUERY` remains an unsupported capability fact, never a
+  panic or a silently valid zero.
 - Quest keeps `XR_META_performance_metrics` as the GPU authority (tiled-GPU
   timestamp semantics and compositor ownership make runtime counters the
-  truth there); wgpu timestamps on Quest are validation-only if enabled at
-  all;
-- absence of `TIMESTAMP_QUERY` degrades to a capability fact, never a panic
-  or a silently zeroed column;
-- per the XR render-path guardrail, pass timing covers both the per-eye and
-  full-frame multiview paths, and per-frame query/resolve resources are never
-  shared across frames in flight.
+  truth there); opt-in wgpu totals are attribution and cross-check evidence.
+  The first fixed-pose Quest pass agreed with Meta within `0.354ms`, resolved
+  every submitted readback, and dropped no samples.
+- Do not request or use `TIMESTAMP_QUERY_INSIDE_PASSES`. Quest exposed it, but
+  measured markers around ground/tree draws failed to include deferred tiled
+  raster completion. Existing whole-pass boundaries are the accepted
+  semantic unit.
+
+CPU-side `device_poll_ms`, submit/poll waits, and present time remain
+synchronization measurements rather than GPU cost. Never reinterpret them as
+timestamps.
 
 ### Clock Domains
 
@@ -592,6 +595,11 @@ and Quest periodic `XR_META_performance_metrics` sampling; Quest-side wgpu
 timestamp agreement is not applicable until Android XR emits a wgpu timestamp
 panel. Gap 8 closed with the desktop flat/offscreen debug overlay routed
 through the shared client-experience facade.
+
+As of 2026-07-29, Tactical 284 closes that later Android-XR applicability
+condition. Android XR and desktop XR now emit opt-in asynchronous pass
+attribution, and native-window frame reports expose the same horizon labels.
+Quest `XR_META_performance_metrics` remains authoritative.
 
 As of 2026-07-07, tactical 150 closed the first gap-10 implementation pass as
 baseline stabilization: local-integrated publication budgeting is default for

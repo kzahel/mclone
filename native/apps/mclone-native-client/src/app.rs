@@ -306,6 +306,9 @@ struct WindowGpuTimestampSample {
     terrain_ms: Option<f64>,
     terrain_opaque_ms: Option<f64>,
     terrain_translucent_ms: Option<f64>,
+    terrain_horizon_ms: Option<f64>,
+    terrain_horizon_refill_compute_ms: Option<f64>,
+    terrain_horizon_prepare_compute_ms: Option<f64>,
     sky_ms: Option<f64>,
     actor_ms: Option<f64>,
     ui_ms: Option<f64>,
@@ -615,6 +618,9 @@ impl WindowGpuTimestampSample {
         let mut terrain_ms = 0.0;
         let mut terrain_opaque_ms = 0.0;
         let mut terrain_translucent_ms = 0.0;
+        let mut terrain_horizon_ms = 0.0;
+        let mut terrain_horizon_refill_compute_ms = 0.0;
+        let mut terrain_horizon_prepare_compute_ms = 0.0;
         let mut sky_ms = 0.0;
         let mut actor_ms = 0.0;
         let mut ui_ms = 0.0;
@@ -632,6 +638,18 @@ impl WindowGpuTimestampSample {
                     terrain_ms += pass.elapsed_ms;
                     terrain_translucent_ms += pass.elapsed_ms;
                 }
+                GpuPassId::TerrainHorizon => {
+                    terrain_ms += pass.elapsed_ms;
+                    terrain_horizon_ms += pass.elapsed_ms;
+                }
+                GpuPassId::TerrainHorizonRefillCompute => {
+                    terrain_ms += pass.elapsed_ms;
+                    terrain_horizon_refill_compute_ms += pass.elapsed_ms;
+                }
+                GpuPassId::TerrainHorizonPrepareCompute => {
+                    terrain_ms += pass.elapsed_ms;
+                    terrain_horizon_prepare_compute_ms += pass.elapsed_ms;
+                }
                 GpuPassId::Sky => sky_ms += pass.elapsed_ms,
                 GpuPassId::Actor => actor_ms += pass.elapsed_ms,
                 GpuPassId::Ui => ui_ms += pass.elapsed_ms,
@@ -643,6 +661,9 @@ impl WindowGpuTimestampSample {
             sample.terrain_ms = Some(terrain_ms);
             sample.terrain_opaque_ms = Some(terrain_opaque_ms);
             sample.terrain_translucent_ms = Some(terrain_translucent_ms);
+            sample.terrain_horizon_ms = Some(terrain_horizon_ms);
+            sample.terrain_horizon_refill_compute_ms = Some(terrain_horizon_refill_compute_ms);
+            sample.terrain_horizon_prepare_compute_ms = Some(terrain_horizon_prepare_compute_ms);
             sample.sky_ms = Some(sky_ms);
             sample.actor_ms = Some(actor_ms);
             sample.ui_ms = Some(ui_ms);
@@ -659,6 +680,9 @@ impl WindowGpuTimestampSample {
             "terrain_ms": self.terrain_ms,
             "terrain_opaque_ms": self.terrain_opaque_ms,
             "terrain_translucent_ms": self.terrain_translucent_ms,
+            "terrain_horizon_ms": self.terrain_horizon_ms,
+            "terrain_horizon_refill_compute_ms": self.terrain_horizon_refill_compute_ms,
+            "terrain_horizon_prepare_compute_ms": self.terrain_horizon_prepare_compute_ms,
             "sky_ms": self.sky_ms,
             "actor_ms": self.actor_ms,
             "ui_ms": self.ui_ms,
@@ -911,6 +935,9 @@ impl WindowFrameReportRecorder {
             "surface_present": window_series_summary(self.frames.iter().map(|sample| sample.surface_present_ms)),
             "gpu_total": window_series_summary(self.frames.iter().filter_map(|sample| sample.gpu.total_ms)),
             "gpu_terrain": window_series_summary(self.frames.iter().filter_map(|sample| sample.gpu.terrain_ms)),
+            "gpu_terrain_horizon": window_series_summary(self.frames.iter().filter_map(|sample| sample.gpu.terrain_horizon_ms)),
+            "gpu_terrain_horizon_refill_compute": window_series_summary(self.frames.iter().filter_map(|sample| sample.gpu.terrain_horizon_refill_compute_ms)),
+            "gpu_terrain_horizon_prepare_compute": window_series_summary(self.frames.iter().filter_map(|sample| sample.gpu.terrain_horizon_prepare_compute_ms)),
             "gpu_timestamp_panel": gpu_timestamp_panel,
             "final_frame_timing": final_frame_timing_json,
             "final_runtime": final_runtime_json,
@@ -2047,9 +2074,10 @@ impl ApplicationHandler for ChunkApp {
                 return;
             }
         };
-        let mut surface = match NativeSurfaceContext::new_with_color_profile(
+        let mut surface = match NativeSurfaceContext::new_with_color_profile_and_gpu_timestamps(
             window.clone(),
             self.render_options.color_profile,
+            self.window_options.gpu_timestamps,
         ) {
             Ok(surface) => surface,
             Err(err) => {

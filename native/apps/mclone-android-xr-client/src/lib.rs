@@ -6,6 +6,7 @@
 const ANDROID_XR_LOCAL_ARG_FLAGS: &[&str] = &[
     "--adaptive-chunk-publication-budget",
     "--frame-accounting",
+    "--gpu-timestamps",
     "--menu",
     "--multiview-proof",
     "--perf-chunk-view-churn",
@@ -339,6 +340,7 @@ mod android {
         perf_metrics_periodic: bool,
         perf_detail: AndroidXrPerfDetail,
         frame_accounting_enabled: bool,
+        gpu_timestamps: bool,
         multiview_proof: bool,
         terrain_multiview_proof: bool,
         terrain_multiview_perf: bool,
@@ -378,6 +380,7 @@ mod android {
                 perf_metrics_periodic: false,
                 perf_detail: AndroidXrPerfDetail::Full,
                 frame_accounting_enabled: true,
+                gpu_timestamps: false,
                 multiview_proof: false,
                 terrain_multiview_proof: false,
                 terrain_multiview_perf: false,
@@ -713,6 +716,9 @@ mod android {
                         "--frame-accounting",
                         Some(parse_next_string(&mut argv, "--frame-accounting")?),
                     )?;
+                }
+                "--gpu-timestamps" => {
+                    options.gpu_timestamps = true;
                 }
                 "--adaptive-chunk-publication-budget" => {
                     adaptive_chunk_publication_budget = Some(parse_bool_arg(
@@ -1548,6 +1554,7 @@ mod android {
             startup_options.perf_metrics_periodic,
             startup_options.perf_detail,
             startup_options.frame_accounting_enabled,
+            startup_options.gpu_timestamps,
             startup_options.multiview_proof,
             startup_options.terrain_multiview_proof,
             startup_options.terrain_multiview_perf,
@@ -1588,6 +1595,7 @@ mod android {
         perf_metrics_periodic: bool,
         perf_detail: AndroidXrPerfDetail,
         frame_accounting_enabled: bool,
+        gpu_timestamps: bool,
         multiview_proof: bool,
         terrain_multiview_proof: bool,
         terrain_multiview_perf: bool,
@@ -1815,8 +1823,9 @@ mod android {
             mclone_xr_host::format_view_configurations(&view_configs)
         );
 
-        let mut graphics = graphics_vulkan::create_graphics_session(&instance, system)
-            .context("create OpenXR Vulkan graphics session")?;
+        let mut graphics =
+            graphics_vulkan::create_graphics_session(&instance, system, gpu_timestamps)
+                .context("create OpenXR Vulkan graphics session")?;
         register_android_xr_render_thread(&graphics.session);
         log::info!(
             "OpenXR Vulkan session: physical_device='{}' api={} queue_family={}",
@@ -1825,11 +1834,16 @@ mod android {
             graphics.queue_family_index
         );
         log::info!(
-            "OpenXR wgpu features: multiview={}",
+            "OpenXR wgpu features: multiview={} timestamp_query={} timestamp_requested={}",
             graphics
                 .device
                 .features()
-                .contains(wgpu::Features::MULTIVIEW)
+                .contains(wgpu::Features::MULTIVIEW),
+            graphics
+                .device
+                .features()
+                .contains(wgpu::Features::TIMESTAMP_QUERY),
+            gpu_timestamps
         );
         let multiview = graphics.multiview_diagnostics;
         log::info!(
@@ -2075,6 +2089,7 @@ mod android {
                 perf_metrics_periodic,
                 perf_detail,
                 frame_accounting_enabled,
+                gpu_timestamps,
                 [scene_options.chunk_x, scene_options.chunk_z],
                 startup_view_pose,
                 scene_options.render_distance,
@@ -2205,6 +2220,7 @@ mod android {
             perf_metrics_periodic,
             perf_detail,
             frame_accounting_enabled,
+            gpu_timestamps,
             [scene_options.chunk_x, scene_options.chunk_z],
             startup_view_pose,
             scene_options.render_distance,
@@ -2593,6 +2609,7 @@ mod android {
                 color_view: &self.color_view,
                 depth: &self.depth,
                 size: self.size,
+                gpu_timestamps: None,
             }
         }
     }
@@ -2642,6 +2659,7 @@ mod android {
                 color_view: &self.color_view,
                 depth: &self.depth,
                 size: self.size,
+                gpu_timestamps: None,
             }
         }
     }
@@ -3425,6 +3443,7 @@ mod android {
                         color_view: target.color_array_view(),
                         depth,
                         size: [target_width, target_height],
+                        gpu_timestamps: None,
                     }),
                 )
                 .context("render OpenXR terrain multiview proof")?;
@@ -3479,6 +3498,7 @@ mod android {
         perf_metrics_periodic: bool,
         perf_detail: AndroidXrPerfDetail,
         frame_accounting_enabled: bool,
+        gpu_timestamps: bool,
         startup_center: [i32; 2],
         fixed_render_view_pose: Option<XrStartupViewPose>,
         render_distance: u32,
@@ -3603,6 +3623,11 @@ mod android {
             perf_probe,
             performance_metrics_wait_for_perf_window,
             performance_metrics_probe,
+            gpu_timestamp_capture: mclone_render::gpu_timestamps::GpuTimestampCapture::new(
+                &graphics.device,
+                &graphics.queue,
+                gpu_timestamps,
+            ),
             logged_first_frame: false,
             logged_ready: false,
             logged_controller_activity: false,
@@ -3931,6 +3956,7 @@ mod android {
         perf_probe: AndroidXrPerfProbe,
         performance_metrics_wait_for_perf_window: bool,
         performance_metrics_probe: Option<perf_metrics::XrPerformanceMetricsProbe>,
+        gpu_timestamp_capture: mclone_render::gpu_timestamps::GpuTimestampCapture,
         logged_first_frame: bool,
         logged_ready: bool,
         logged_controller_activity: bool,
@@ -4059,6 +4085,8 @@ mod android {
             }
 
             let render_start = Instant::now();
+            let mut gpu_timestamp_frame = self.gpu_timestamp_capture.begin_frame(self.device);
+            let gpu_timestamps = gpu_timestamp_frame.as_ref();
             let active_mode = self.target_manager.active_mode();
             let rendered = match (active_mode, self.target_manager.active_target_mut()) {
                 (
@@ -4075,6 +4103,7 @@ mod android {
                     &input,
                     self.perf_probe.automation(),
                     self.fixed_render_view_pose,
+                    gpu_timestamps,
                 ),
                 (
                     mclone_xr_host::XrRenderMode::ArrayPerEye,
@@ -4090,6 +4119,7 @@ mod android {
                     &input,
                     self.perf_probe.automation(),
                     self.fixed_render_view_pose,
+                    gpu_timestamps,
                 ),
                 (
                     mclone_xr_host::XrRenderMode::ArrayMultiview,
@@ -4105,6 +4135,7 @@ mod android {
                     &input,
                     self.perf_probe.automation(),
                     self.fixed_render_view_pose,
+                    gpu_timestamps,
                 ),
                 (mode, family) => Err(anyhow::anyhow!(
                     "Android XR render mode {} requires {} topology, active family is {}",
@@ -4114,7 +4145,24 @@ mod android {
                 )),
             };
             self.frame_timing.render_mclone_frame_ms = elapsed_ms(render_start);
-            let rendered = rendered?;
+            let rendered = match rendered {
+                Ok(rendered) => {
+                    if let Some(timestamp_frame) = gpu_timestamp_frame.take() {
+                        self.gpu_timestamp_capture.finish_frame(
+                            self.device,
+                            self.queue,
+                            timestamp_frame,
+                        );
+                    }
+                    rendered
+                }
+                Err(error) => {
+                    if let Some(timestamp_frame) = gpu_timestamp_frame.take() {
+                        self.gpu_timestamp_capture.discard_frame(timestamp_frame);
+                    }
+                    return Err(error);
+                }
+            };
             self.frame_timing.render = rendered.timing;
             let summary = rendered.summary;
             if !self.logged_first_frame {
@@ -4211,6 +4259,7 @@ mod android {
                 .render_output
                 .is_some_and(|output| output.perf_started_after_ready);
             if perf_started_after_ready {
+                self.gpu_timestamp_capture.reset_aggregate();
                 if let Some(probe) = self.performance_metrics_probe.as_mut() {
                     probe.start_perf_window();
                 }
@@ -4237,13 +4286,19 @@ mod android {
             if let Some((report, revision)) = update.published_report {
                 self.terrain.set_frame_pipeline_report(report, revision);
             }
-            if !perf_started_after_ready && self.perf_probe.is_recording() {
+            let gpu_timestamp_perf_was_recording = self.perf_probe.is_recording();
+            if !perf_started_after_ready && gpu_timestamp_perf_was_recording {
                 self.perf_probe.record_frame(
                     self.frame_timing,
                     outcome.stats,
                     rendered_frame,
                     budget_decision_panel,
                 );
+            }
+            if gpu_timestamp_perf_was_recording && !self.perf_probe.is_recording() {
+                self.gpu_timestamp_capture.poll_completed(self.device);
+                let report = self.gpu_timestamp_capture.report();
+                log_android_xr_gpu_timestamp_report(&report);
             }
             if rendered_frame.is_some() {
                 if let Some(probe) = self.performance_metrics_probe.as_mut() {
@@ -4362,6 +4417,51 @@ mod android {
                     self.target_manager.snapshot(),
                 )));
             Ok(mclone_xr_host::OpenXrFrameLoopControl::Continue)
+        }
+    }
+
+    fn log_android_xr_gpu_timestamp_report(
+        report: &mclone_render::gpu_timestamps::GpuTimestampCaptureReport,
+    ) {
+        let panel = &report.panel;
+        let aggregate = &report.aggregate;
+        let total = &aggregate.timestamped_total;
+        log::info!(
+            "MCLONE_ANDROID_XR_GPU_TIMESTAMPS requested={} supported={} timestamp_period_ns={} submitted={} resolved={} pending={} dropped={} measured_frames={} ignored_pending_frames={} invalid_pass_samples={} total_samples={} total_avg_ms={:.6} total_p50_ms={:.6} total_p95_ms={:.6} total_max_ms={:.6} asynchronous_readback=true",
+            report.requested,
+            panel.supported,
+            panel
+                .timestamp_period_ns
+                .map(|period| format!("{period:.6}"))
+                .unwrap_or_else(|| "n/a".to_owned()),
+            panel.frames_submitted,
+            panel.frames_resolved,
+            panel.pending_frames,
+            panel.dropped_frames,
+            aggregate.measured_frames,
+            aggregate.ignored_pending_frames,
+            aggregate.invalid_pass_samples,
+            total.sample_count,
+            total.average_ms,
+            total.p50_ms,
+            total.p95_ms,
+            total.max_ms,
+        );
+        for pass in &aggregate.passes {
+            let timing = &pass.timing;
+            let label = serde_json::to_value(&pass.pass)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_else(|| format!("{:?}", pass.pass));
+            log::info!(
+                "MCLONE_ANDROID_XR_GPU_TIMESTAMP_PASS pass={} samples={} avg_ms={:.6} p50_ms={:.6} p95_ms={:.6} max_ms={:.6}",
+                label,
+                timing.sample_count,
+                timing.average_ms,
+                timing.p50_ms,
+                timing.p95_ms,
+                timing.max_ms,
+            );
         }
     }
 
@@ -7534,6 +7634,7 @@ mod android {
         input: &XrInputFrame,
         automation: Option<XrFrameLocomotionAutomation>,
         fixed_render_view_pose: Option<XrStartupViewPose>,
+        gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
     ) -> Result<AndroidXrRenderedFrame> {
         let mut timing = AndroidXrRenderFrameTiming::default();
         let locate_views_start = Instant::now();
@@ -7578,11 +7679,13 @@ mod android {
             color_view: left_target.color_view(),
             depth: &left_target.eye().depth,
             size: [left_target.eye().width, left_target.eye().height],
+            gpu_timestamps,
         };
         let right_terrain_target = XrTerrainEyeTarget {
             color_view: right_target.color_view(),
             depth: &right_target.eye().depth,
             size: [right_target.eye().width, right_target.eye().height],
+            gpu_timestamps,
         };
         let frame_summary = terrain.render_xr_scene_frame(
             device,
@@ -7628,6 +7731,7 @@ mod android {
         input: &XrInputFrame,
         automation: Option<XrFrameLocomotionAutomation>,
         fixed_render_view_pose: Option<XrStartupViewPose>,
+        gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
     ) -> Result<AndroidXrRenderedFrame> {
         let mut timing = AndroidXrRenderFrameTiming::default();
         let locate_views_start = Instant::now();
@@ -7666,6 +7770,7 @@ mod android {
             color_view: target.color_array_view(),
             depth,
             size: [target_width, target_height],
+            gpu_timestamps,
         };
         let frame_summary = terrain.render_xr_scene_frame(
             device,
@@ -7706,6 +7811,7 @@ mod android {
         input: &XrInputFrame,
         automation: Option<XrFrameLocomotionAutomation>,
         fixed_render_view_pose: Option<XrStartupViewPose>,
+        gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
     ) -> Result<AndroidXrRenderedFrame> {
         let mut timing = AndroidXrRenderFrameTiming::default();
         let locate_views_start = Instant::now();
@@ -7752,11 +7858,13 @@ mod android {
                     color_view: target.color_left_view(),
                     depth: &depth.left,
                     size: [target_width, target_height],
+                    gpu_timestamps,
                 },
                 right: XrTerrainEyeTarget {
                     color_view: target.color_right_view(),
                     depth: &depth.right,
                     size: [target_width, target_height],
+                    gpu_timestamps,
                 },
             },
         );

@@ -55,6 +55,7 @@ PERF_METRICS="${MCLONE_ANDROID_XR_PERF_METRICS:-0}"
 PERF_METRICS_PERIODIC="${MCLONE_ANDROID_XR_PERF_METRICS_PERIODIC:-0}"
 PERF_DETAIL="${MCLONE_ANDROID_XR_PERF_DETAIL:-full}"
 FRAME_ACCOUNTING="${MCLONE_ANDROID_XR_FRAME_ACCOUNTING:-}"
+GPU_TIMESTAMPS="${MCLONE_ANDROID_XR_GPU_TIMESTAMPS:-0}"
 MULTIVIEW_PROOF="${MCLONE_ANDROID_XR_MULTIVIEW_PROOF:-0}"
 TERRAIN_MULTIVIEW_PROOF="${MCLONE_ANDROID_XR_TERRAIN_MULTIVIEW_PROOF:-0}"
 TERRAIN_MULTIVIEW_PERF="${MCLONE_ANDROID_XR_TERRAIN_MULTIVIEW_PERF:-0}"
@@ -137,6 +138,8 @@ Options:
   --server-seed SEED Seed for --start-server. Defaults to --seed or 12345.
   --server-log PATH  Local dedicated-server log path.
   --seed SEED        Add --seed SEED to mclone.startup.argv.
+  --generation-profile PROFILE
+                     Add --generation-profile PROFILE to startup argv.
   --chunk-x X        Add --chunk-x X to startup argv.
   --chunk-z Z        Add --chunk-z Z to startup argv.
   --render-distance N
@@ -159,6 +162,8 @@ Options:
                      Add --fullbright VALUE to startup argv.
   --fog-mode off|classic|natural|ground-haze
                      Add --fog-mode MODE to startup argv.
+  --terrain-presentation exact-only|composed
+                     Select exact-only or composed procedural-horizon terrain.
   --terrain-lod-levels N
                      Set the procedural-horizon clipmap level count.
   --terrain-lod-base-spacing N
@@ -236,6 +241,11 @@ Options:
                      Enable or disable per-frame shared accounting work during
                      perf samples. The default is true; false is for overhead
                      A/B measurement and still emits compatible summary markers.
+  --gpu-timestamps   Opt in to bounded asynchronous wgpu timestamp queries.
+                     This requests the device feature and adds query writes,
+                     resolves, maps, and one resolve submit; ordinary runs do
+                     none of that work. Combine with --perf-metrics to compare
+                     labelled pass sums with runtime-reported app GPU time.
   --perf-summary PATH
                      Local file for the compact perf marker block. Default:
                      /tmp/mclone-quest-openxr-perf-summary.txt.
@@ -588,7 +598,7 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
-        --chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--adaptive-chunk-publication-budget|--world-dir|--world-root)
+        --generation-profile|--chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-presentation|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--adaptive-chunk-publication-budget|--world-dir|--world-root)
             require_arg "$1" "${2:-}"
             STARTUP_ARGV+=("$1" "$2")
             shift 2
@@ -680,6 +690,10 @@ while [[ $# -gt 0 ]]; do
             require_arg "$1" "${2:-}"
             FRAME_ACCOUNTING="$2"
             shift 2
+            ;;
+        --gpu-timestamps)
+            GPU_TIMESTAMPS=1
+            shift
             ;;
         --perf-summary)
             require_arg "$1" "${2:-}"
@@ -1138,6 +1152,9 @@ fi
 if [[ -n "$FRAME_ACCOUNTING" ]]; then
     STARTUP_ARGV+=(--frame-accounting "$FRAME_ACCOUNTING")
 fi
+if [[ "$GPU_TIMESTAMPS" == "1" ]]; then
+    STARTUP_ARGV+=(--gpu-timestamps)
+fi
 if [[ "$MULTIVIEW_PROOF" == "1" ]]; then
     STARTUP_ARGV+=(--multiview-proof)
 fi
@@ -1523,7 +1540,7 @@ if [[ -n "$PERF_SECONDS" ]]; then
         mclone_die "Android XR frozen-render fixed-view receipt was not seen; see $LOG_PATH"
     fi
     mkdir -p "$(dirname "$PERF_SUMMARY_PATH")"
-    grep -E "MCLONE_ANDROID_XR_PERF_(FIXED_VIEW|START|SETTLED|SUMMARY|FRAME_PIPELINE|QUEUE|PEER|STAGE|HEADROOM|CPU_BLOCKED|HORIZON|HORIZON_SUBMISSION|HORIZON_PREPARED|PERSISTENCE|DETAIL|PUBLICATION|STAGES|LOCOMOTION|LOCOMOTION_COMMAND|LOCOMOTION_INTEREST_COMMAND|TERRAIN|TERRAIN_RUNTIME|TERRAIN_EYE_SPLIT|GPU_SYNC_MAX|UPLOAD_APPLY_MAX|TERRAIN_PREP|OVERLAP|MULTIVIEW|UPLOAD_MAX|UPLOAD_PHASE_MAX|RECORD_CACHE|RUNTIME_MAX|UPDATE_APPLY_MAX|QUEUE_MAX|LIGHT_OWNERSHIP|LIGHT_MAILBOX|COMPILE_MAX|UPLOAD_LAST|DRAW|WORST_FRAME|WORST_FRAME_LOCOMOTION|WORST_FRAME_LOCOMOTION_COMMAND|WORST_FRAME_LOCOMOTION_INTEREST_COMMAND|WORST_FRAME_BUDGET|WORST_FRAME_TERRAIN|WORST_FRAME_RUNTIME|WORST_FRAME_GPU_SYNC|WORST_FRAME_UPLOAD_APPLY|WORST_FRAME_UPDATE_APPLY|WORST_FRAME_UPLOAD)([[:space:]]|$)|MCLONE_ANDROID_XR_PERF_METRICS(_WINDOW_START)?[[:space:]]" "$LOG_PATH" \
+    grep -E "MCLONE_ANDROID_XR_PERF_(FIXED_VIEW|START|SETTLED|SUMMARY|FRAME_PIPELINE|QUEUE|PEER|STAGE|HEADROOM|CPU_BLOCKED|HORIZON|HORIZON_SUBMISSION|HORIZON_PREPARED|PERSISTENCE|DETAIL|PUBLICATION|STAGES|LOCOMOTION|LOCOMOTION_COMMAND|LOCOMOTION_INTEREST_COMMAND|TERRAIN|TERRAIN_RUNTIME|TERRAIN_EYE_SPLIT|GPU_SYNC_MAX|UPLOAD_APPLY_MAX|TERRAIN_PREP|OVERLAP|MULTIVIEW|UPLOAD_MAX|UPLOAD_PHASE_MAX|RECORD_CACHE|RUNTIME_MAX|UPDATE_APPLY_MAX|QUEUE_MAX|LIGHT_OWNERSHIP|LIGHT_MAILBOX|COMPILE_MAX|UPLOAD_LAST|DRAW|WORST_FRAME|WORST_FRAME_LOCOMOTION|WORST_FRAME_LOCOMOTION_COMMAND|WORST_FRAME_LOCOMOTION_INTEREST_COMMAND|WORST_FRAME_BUDGET|WORST_FRAME_TERRAIN|WORST_FRAME_RUNTIME|WORST_FRAME_GPU_SYNC|WORST_FRAME_UPLOAD_APPLY|WORST_FRAME_UPDATE_APPLY|WORST_FRAME_UPLOAD)([[:space:]]|$)|MCLONE_ANDROID_XR_PERF_METRICS(_WINDOW_START)?[[:space:]]|MCLONE_ANDROID_XR_GPU_TIMESTAMP(S|_PASS)[[:space:]]" "$LOG_PATH" \
         | tail -n 160 > "$PERF_SUMMARY_PATH"
     mclone_note "Perf summary: $PERF_SUMMARY_PATH"
 fi

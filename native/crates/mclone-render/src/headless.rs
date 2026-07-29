@@ -1124,6 +1124,12 @@ where
 }
 
 pub fn create_headless_device() -> Result<(wgpu::Device, wgpu::Queue)> {
+    create_headless_device_with_gpu_timestamps(false)
+}
+
+pub fn create_headless_device_with_gpu_timestamps(
+    gpu_timestamps_enabled: bool,
+) -> Result<(wgpu::Device, wgpu::Queue)> {
     pollster::block_on(async {
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
             backends: native_backends(),
@@ -1148,7 +1154,10 @@ pub fn create_headless_device() -> Result<(wgpu::Device, wgpu::Queue)> {
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("mclone_headless_device"),
-                required_features: optional_gpu_features(adapter.features()),
+                required_features: optional_gpu_features(
+                    adapter.features(),
+                    gpu_timestamps_enabled,
+                ),
                 required_limits: wgpu::Limits::default(),
                 ..Default::default()
             })

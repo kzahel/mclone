@@ -33,6 +33,14 @@ impl NativeSurfaceContext {
         window: Arc<Window>,
         color_profile: RenderColorProfile,
     ) -> Result<Self> {
+        Self::new_with_color_profile_and_gpu_timestamps(window, color_profile, false)
+    }
+
+    pub fn new_with_color_profile_and_gpu_timestamps(
+        window: Arc<Window>,
+        color_profile: RenderColorProfile,
+        gpu_timestamps_enabled: bool,
+    ) -> Result<Self> {
         let size = window.inner_size();
         let backends = native_backends();
         let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor {
@@ -54,7 +62,10 @@ impl NativeSurfaceContext {
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("mclone_native_device"),
-                    required_features: optional_gpu_features(adapter.features()),
+                    required_features: optional_gpu_features(
+                        adapter.features(),
+                        gpu_timestamps_enabled,
+                    ),
                     required_limits: wgpu::Limits::default(),
                     ..Default::default()
                 })
@@ -101,7 +112,14 @@ impl NativeSurfaceContext {
             );
         }
         log::info!("wgpu render config: {}", render_config.diagnostic_label());
-        let gpu_timestamp_profiler = GpuTimestampProfiler::new(&device, &queue);
+        let gpu_timestamp_profiler = gpu_timestamps_enabled
+            .then(|| GpuTimestampProfiler::new(&device, &queue))
+            .flatten();
+        if gpu_timestamps_enabled && gpu_timestamp_profiler.is_none() {
+            log::warn!(
+                "GPU timestamp diagnostics requested but TIMESTAMP_QUERY is unavailable; continuing without timestamps"
+            );
+        }
 
         Ok(Self {
             surface,

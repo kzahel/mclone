@@ -607,6 +607,7 @@ impl WebWorldExplorer {
                 color_store: wgpu::StoreOp::Store,
                 depth_load: wgpu::LoadOp::Clear(0.0),
                 depth_store: wgpu::StoreOp::Store,
+                gpu_timestamps: None,
             },
             elapsed,
             coverage_mode,

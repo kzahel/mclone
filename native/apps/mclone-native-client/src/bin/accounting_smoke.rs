@@ -7,7 +7,7 @@ use mclone_diagnostics::{
     FramePipelineReport, GpuTimestampPanelReport, QueuePanelReport, StageId, StageSpan, clock,
 };
 use mclone_render::gpu_timestamps::run_gpu_timestamp_calibration;
-use mclone_render::headless::create_headless_device;
+use mclone_render::headless::create_headless_device_with_gpu_timestamps;
 use serde_json::json;
 
 // Windows GetThreadTimes commonly advances in ~15.625 ms steps on this lane.
@@ -112,7 +112,8 @@ fn main() -> Result<()> {
 }
 
 fn run_gpu_calibration_smoke() -> Result<(serde_json::Value, GpuTimestampPanelReport)> {
-    let (device, queue) = create_headless_device().context("create headless GPU device")?;
+    let (device, queue) = create_headless_device_with_gpu_timestamps(true)
+        .context("create timestamp-enabled headless GPU device")?;
     let renderdoc_capture = std::env::var_os("MCLONE_RENDERDOC_CAPTURE").is_some();
     if renderdoc_capture {
         // SAFETY: This only asks an injected graphics debugger to begin a frame capture

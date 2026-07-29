@@ -228,6 +228,7 @@ impl ExplorerTerrain {
                     color_store: wgpu::StoreOp::Store,
                     depth_load: wgpu::LoadOp::Clear(0.0),
                     depth_store: wgpu::StoreOp::Store,
+                    gpu_timestamps: None,
                 },
                 self.started.elapsed(),
                 coverage_mode,

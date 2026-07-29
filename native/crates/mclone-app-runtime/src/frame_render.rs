@@ -259,6 +259,7 @@ pub struct TerrainBackdropRenderContext<'a> {
     pub render_view: ChunkRenderView,
     pub fog: RenderFog,
     pub view_slot: PerViewSlot,
+    pub gpu_timestamps: Option<&'a mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
 }
 
 pub trait TerrainBackdropRenderer {
@@ -2745,6 +2746,7 @@ where
                 render_view,
                 fog,
                 view_slot,
+                gpu_timestamps: frame.target.gpu_timestamps,
             })?;
             if let (Some(timing), Some(start)) = (timing.as_deref_mut(), backdrop_start) {
                 timing.terrain_backdrop_ms +=

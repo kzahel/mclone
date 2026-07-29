@@ -376,11 +376,13 @@ impl OffscreenDriver {
                 color_view: left_color_view,
                 depth: &self.depth,
                 size: self.size,
+                gpu_timestamps: None,
             },
             XrTerrainEyeTarget {
                 color_view: right_color_view,
                 depth: right_depth,
                 size: self.size,
+                gpu_timestamps: None,
             },
         )
     }
@@ -457,11 +459,13 @@ impl OffscreenDriver {
                 color_view: left_color_view,
                 depth: &self.depth,
                 size: self.size,
+                gpu_timestamps: None,
             },
             XrTerrainEyeTarget {
                 color_view: right_color_view,
                 depth: right_depth,
                 size: self.size,
+                gpu_timestamps: None,
             },
         )
     }

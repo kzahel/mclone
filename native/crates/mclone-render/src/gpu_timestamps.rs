@@ -1,11 +1,14 @@
 use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::mpsc;
 
 use anyhow::{Context, Result, bail};
 use mclone_diagnostics::{GpuPassId, GpuTimestampPanelReport, GpuTimestampPassReport};
+use serde::{Deserialize, Serialize};
 
 const DEFAULT_FRAMES_IN_FLIGHT: usize = 4;
 const DEFAULT_QUERIES_PER_FRAME: u32 = 64;
+const DEFAULT_RETAINED_SAMPLES_PER_PASS: usize = 4_096;
 
 #[derive(Clone, Debug)]
 pub struct GpuTimestampConfig {
@@ -45,6 +48,27 @@ impl GpuTimestampFrameEncoder {
         &self,
         pass: GpuPassId,
     ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        let (begin_query, end_query) = self.allocate_pass(pass)?;
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set: &self.query_set,
+            beginning_of_pass_write_index: Some(begin_query),
+            end_of_pass_write_index: Some(end_query),
+        })
+    }
+
+    pub fn compute_pass_timestamp_writes(
+        &self,
+        pass: GpuPassId,
+    ) -> Option<wgpu::ComputePassTimestampWrites<'_>> {
+        let (begin_query, end_query) = self.allocate_pass(pass)?;
+        Some(wgpu::ComputePassTimestampWrites {
+            query_set: &self.query_set,
+            beginning_of_pass_write_index: Some(begin_query),
+            end_of_pass_write_index: Some(end_query),
+        })
+    }
+
+    fn allocate_pass(&self, pass: GpuPassId) -> Option<(u32, u32)> {
         let begin_query = self.next_query.get();
         let end_query = begin_query.checked_add(1)?;
         if end_query >= self.query_capacity {
@@ -56,11 +80,7 @@ impl GpuTimestampFrameEncoder {
             begin_query,
             end_query,
         });
-        Some(wgpu::RenderPassTimestampWrites {
-            query_set: &self.query_set,
-            beginning_of_pass_write_index: Some(begin_query),
-            end_of_pass_write_index: Some(end_query),
-        })
+        Some((begin_query, end_query))
     }
 
     fn used_query_count(&self) -> u32 {
@@ -129,6 +149,244 @@ pub struct GpuTimestampCalibrationReport {
     pub panel: GpuTimestampPanelReport,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTimestampSampleSummary {
+    pub sample_count: u64,
+    pub average_ms: f64,
+    pub p50_ms: f64,
+    pub p95_ms: f64,
+    pub max_ms: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTimestampPassSummary {
+    pub pass: GpuPassId,
+    pub timing: GpuTimestampSampleSummary,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTimestampAggregateReport {
+    pub measured_frames: u64,
+    pub ignored_pending_frames: u64,
+    pub invalid_pass_samples: u64,
+    pub timestamped_total: GpuTimestampSampleSummary,
+    pub passes: Vec<GpuTimestampPassSummary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuTimestampCaptureReport {
+    pub requested: bool,
+    pub panel: GpuTimestampPanelReport,
+    pub aggregate: GpuTimestampAggregateReport,
+}
+
+#[derive(Debug)]
+pub struct GpuTimestampAggregator {
+    retained_samples_per_pass: usize,
+    pending_frames_to_ignore: u64,
+    ignored_pending_frames: u64,
+    invalid_pass_samples: u64,
+    measured_frames: u64,
+    total_samples: VecDeque<f64>,
+    pass_samples: BTreeMap<GpuPassId, VecDeque<f64>>,
+}
+
+impl Default for GpuTimestampAggregator {
+    fn default() -> Self {
+        Self::new(DEFAULT_RETAINED_SAMPLES_PER_PASS)
+    }
+}
+
+impl GpuTimestampAggregator {
+    pub fn new(retained_samples_per_pass: usize) -> Self {
+        Self {
+            retained_samples_per_pass: retained_samples_per_pass.max(1),
+            pending_frames_to_ignore: 0,
+            ignored_pending_frames: 0,
+            invalid_pass_samples: 0,
+            measured_frames: 0,
+            total_samples: VecDeque::new(),
+            pass_samples: BTreeMap::new(),
+        }
+    }
+
+    pub fn reset(&mut self, pending_frames_to_ignore: u64) {
+        self.pending_frames_to_ignore = pending_frames_to_ignore;
+        self.ignored_pending_frames = 0;
+        self.invalid_pass_samples = 0;
+        self.measured_frames = 0;
+        self.total_samples.clear();
+        self.pass_samples.clear();
+    }
+
+    pub fn observe_completed_frame(&mut self, passes: &[GpuTimestampPassReport]) {
+        if self.pending_frames_to_ignore > 0 {
+            self.pending_frames_to_ignore -= 1;
+            self.ignored_pending_frames = self.ignored_pending_frames.saturating_add(1);
+            return;
+        }
+        let mut per_frame = BTreeMap::<GpuPassId, f64>::new();
+        for pass in passes {
+            if !pass.valid || !pass.elapsed_ms.is_finite() {
+                self.invalid_pass_samples = self.invalid_pass_samples.saturating_add(1);
+                continue;
+            }
+            *per_frame.entry(pass.pass.clone()).or_default() += pass.elapsed_ms.max(0.0);
+        }
+        if per_frame.is_empty() {
+            return;
+        }
+        self.measured_frames = self.measured_frames.saturating_add(1);
+        let total_ms = per_frame.values().copied().sum();
+        push_bounded(
+            &mut self.total_samples,
+            total_ms,
+            self.retained_samples_per_pass,
+        );
+        for (pass, elapsed_ms) in per_frame {
+            push_bounded(
+                self.pass_samples.entry(pass).or_default(),
+                elapsed_ms,
+                self.retained_samples_per_pass,
+            );
+        }
+    }
+
+    pub fn report(&self) -> GpuTimestampAggregateReport {
+        GpuTimestampAggregateReport {
+            measured_frames: self.measured_frames,
+            ignored_pending_frames: self.ignored_pending_frames,
+            invalid_pass_samples: self.invalid_pass_samples,
+            timestamped_total: summarize_samples(&self.total_samples),
+            passes: self
+                .pass_samples
+                .iter()
+                .map(|(pass, samples)| GpuTimestampPassSummary {
+                    pass: pass.clone(),
+                    timing: summarize_samples(samples),
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct GpuTimestampCapture {
+    requested: bool,
+    profiler: Option<GpuTimestampProfiler>,
+    aggregate: GpuTimestampAggregator,
+}
+
+impl GpuTimestampCapture {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, requested: bool) -> Self {
+        let profiler = requested
+            .then(|| GpuTimestampProfiler::new(device, queue))
+            .flatten();
+        if requested && profiler.is_none() {
+            log::warn!(
+                "GPU timestamp diagnostics requested but TIMESTAMP_QUERY is unavailable; continuing without timestamps"
+            );
+        }
+        Self {
+            requested,
+            profiler,
+            aggregate: GpuTimestampAggregator::default(),
+        }
+    }
+
+    pub fn begin_frame(&mut self, device: &wgpu::Device) -> Option<GpuTimestampFrameEncoder> {
+        self.poll_completed(device);
+        self.profiler
+            .as_mut()
+            .and_then(GpuTimestampProfiler::begin_frame)
+    }
+
+    pub fn finish_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        frame: GpuTimestampFrameEncoder,
+    ) {
+        let Some(profiler) = self.profiler.as_mut() else {
+            return;
+        };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("mclone_gpu_timestamp_async_resolve_encoder"),
+        });
+        let Some(encoded) = profiler.resolve_frame(&mut encoder, frame) else {
+            return;
+        };
+        queue.submit(Some(encoder.finish()));
+        profiler.mark_submitted(encoded);
+    }
+
+    pub fn discard_frame(&mut self, frame: GpuTimestampFrameEncoder) {
+        if let Some(profiler) = self.profiler.as_mut() {
+            profiler.discard_frame(frame);
+        }
+    }
+
+    pub fn poll_completed(&mut self, device: &wgpu::Device) {
+        let Some(profiler) = self.profiler.as_mut() else {
+            return;
+        };
+        for passes in profiler.poll_completed(device) {
+            self.aggregate.observe_completed_frame(&passes);
+        }
+    }
+
+    pub fn reset_aggregate(&mut self) {
+        let pending_frames = self
+            .profiler
+            .as_ref()
+            .map_or(0, |profiler| profiler.panel_report().pending_frames);
+        self.aggregate.reset(pending_frames);
+    }
+
+    pub fn report(&self) -> GpuTimestampCaptureReport {
+        GpuTimestampCaptureReport {
+            requested: self.requested,
+            panel: self
+                .profiler
+                .as_ref()
+                .map(GpuTimestampProfiler::panel_report)
+                .unwrap_or_else(GpuTimestampPanelReport::unsupported),
+            aggregate: self.aggregate.report(),
+        }
+    }
+}
+
+fn push_bounded(samples: &mut VecDeque<f64>, sample: f64, capacity: usize) {
+    if samples.len() == capacity {
+        samples.pop_front();
+    }
+    samples.push_back(sample);
+}
+
+fn summarize_samples(samples: &VecDeque<f64>) -> GpuTimestampSampleSummary {
+    if samples.is_empty() {
+        return GpuTimestampSampleSummary::default();
+    }
+    let mut sorted = samples.iter().copied().collect::<Vec<_>>();
+    sorted.sort_by(f64::total_cmp);
+    GpuTimestampSampleSummary {
+        sample_count: sorted.len() as u64,
+        average_ms: sorted.iter().sum::<f64>() / sorted.len() as f64,
+        p50_ms: nearest_rank(&sorted, 0.50),
+        p95_ms: nearest_rank(&sorted, 0.95),
+        max_ms: sorted.last().copied().unwrap_or_default(),
+    }
+}
+
+fn nearest_rank(sorted: &[f64], percentile: f64) -> f64 {
+    let rank = (percentile * sorted.len() as f64).ceil() as usize;
+    sorted[rank.saturating_sub(1).min(sorted.len().saturating_sub(1))]
+}
+
 impl GpuTimestampProfiler {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Self> {
         Self::with_config(device, queue, GpuTimestampConfig::default())
@@ -180,6 +438,11 @@ impl GpuTimestampProfiler {
             frames_resolved: 0,
             dropped_frames: 0,
             latest_passes: Vec::new(),
+        })
+        .inspect(|_| {
+            log::info!(
+                "GPU timestamp diagnostics enabled: frames_in_flight={frames_in_flight} queries_per_frame={query_capacity} asynchronous_readback=true"
+            );
         })
     }
 
@@ -293,7 +556,10 @@ impl GpuTimestampProfiler {
         completed_reports
     }
 
-    pub fn wait_for_all(&mut self, device: &wgpu::Device) -> Vec<Vec<GpuTimestampPassReport>> {
+    // The one-shot calibration below is the only synchronous consumer. Live
+    // window and XR capture use `GpuTimestampCapture`, which exposes polling
+    // only and never calls this helper.
+    fn wait_for_all(&mut self, device: &wgpu::Device) -> Vec<Vec<GpuTimestampPassReport>> {
         let mut reports = Vec::new();
         while !self.pending.is_empty() {
             let _ = device.poll(wgpu::PollType::Wait);
@@ -364,6 +630,67 @@ impl GpuTimestampProfiler {
         {
             slot.state = SlotState::Free;
         }
+    }
+}
+
+#[cfg(test)]
+mod aggregate_tests {
+    use super::*;
+
+    fn valid(pass: GpuPassId, elapsed_ms: f64) -> GpuTimestampPassReport {
+        GpuTimestampPassReport::new(pass, elapsed_ms, 1, 2)
+    }
+
+    #[test]
+    fn aggregation_sums_matching_per_eye_passes() {
+        let mut aggregate = GpuTimestampAggregator::new(8);
+        aggregate.observe_completed_frame(&[
+            valid(GpuPassId::TerrainHorizon, 2.0),
+            valid(GpuPassId::TerrainHorizon, 3.0),
+            valid(GpuPassId::Actor, 0.25),
+        ]);
+        let report = aggregate.report();
+        assert_eq!(report.measured_frames, 1);
+        assert_eq!(report.timestamped_total.average_ms, 5.25);
+        assert_eq!(
+            report
+                .passes
+                .iter()
+                .find(|pass| pass.pass == GpuPassId::TerrainHorizon)
+                .unwrap()
+                .timing
+                .average_ms,
+            5.0
+        );
+    }
+
+    #[test]
+    fn aggregation_ignores_invalid_and_pre_reset_pending_frames() {
+        let mut aggregate = GpuTimestampAggregator::new(8);
+        aggregate.reset(1);
+        aggregate.observe_completed_frame(&[valid(GpuPassId::Sky, 9.0)]);
+        aggregate.observe_completed_frame(&[
+            GpuTimestampPassReport::new(GpuPassId::Sky, 4.0, 1, 0),
+            valid(GpuPassId::Actor, 0.5),
+        ]);
+        let report = aggregate.report();
+        assert_eq!(report.measured_frames, 1);
+        assert_eq!(report.ignored_pending_frames, 1);
+        assert_eq!(report.invalid_pass_samples, 1);
+        assert_eq!(report.timestamped_total.average_ms, 0.5);
+    }
+
+    #[test]
+    fn aggregation_retains_a_bounded_tail() {
+        let mut aggregate = GpuTimestampAggregator::new(2);
+        for elapsed_ms in [1.0, 2.0, 9.0] {
+            aggregate.observe_completed_frame(&[valid(GpuPassId::Ui, elapsed_ms)]);
+        }
+        let report = aggregate.report();
+        assert_eq!(report.measured_frames, 3);
+        assert_eq!(report.timestamped_total.sample_count, 2);
+        assert_eq!(report.timestamped_total.average_ms, 5.5);
+        assert_eq!(report.timestamped_total.p95_ms, 9.0);
     }
 }
 

@@ -1,12 +1,15 @@
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum GpuPassId {
     Sky,
     Terrain,
     TerrainOpaque,
     TerrainTranslucent,
+    TerrainHorizon,
+    TerrainHorizonRefillCompute,
+    TerrainHorizonPrepareCompute,
     Actor,
     Ui,
     PerEyeLeft,

@@ -259,6 +259,7 @@ impl SceneTerrainViewState {
         size: [u32; 2],
         render_views: [mclone_render::chunk::ChunkRenderView; 2],
         fog: mclone_render::fog::RenderFog,
+        gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
     ) -> Result<()> {
         self.engine.resize(device, size[0], size[1]);
         let presentation = TerrainHorizonPresentation::new(
@@ -289,6 +290,7 @@ impl SceneTerrainViewState {
                     color_store: wgpu::StoreOp::Store,
                     depth_load: wgpu::LoadOp::Load,
                     depth_store: wgpu::StoreOp::Store,
+                    gpu_timestamps,
                 },
                 presentation,
                 Some((&self.exact, TerrainExactCoverageMode::DiscardPainted)),
@@ -486,6 +488,7 @@ impl TerrainBackdropRenderer for SceneTerrainViewState {
                     // representations participate in one depth comparison.
                     depth_load: wgpu::LoadOp::Load,
                     depth_store: wgpu::StoreOp::Store,
+                    gpu_timestamps: context.gpu_timestamps,
                 },
                 presentation,
                 Some((&self.exact, TerrainExactCoverageMode::DiscardPainted)),

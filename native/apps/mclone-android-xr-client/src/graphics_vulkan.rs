@@ -112,8 +112,14 @@ impl mclone_xr_host::XrStereoSwapchain<AppGraphics> for OpenXrStereoState {
 pub(super) fn create_graphics_session(
     xr_instance: &xr::Instance,
     system: xr::SystemId,
+    gpu_timestamps_enabled: bool,
 ) -> Result<VulkanGraphicsSession> {
-    vulkan::create_graphics_session(xr_instance, system, "mclone_android_xr_vulkan_device")
+    vulkan::create_graphics_session(
+        xr_instance,
+        system,
+        "mclone_android_xr_vulkan_device",
+        gpu_timestamps_enabled,
+    )
 }
 
 pub(super) fn create_eye(

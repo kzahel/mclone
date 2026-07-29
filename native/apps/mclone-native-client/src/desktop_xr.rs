@@ -136,6 +136,16 @@ enum DesktopXrMode {
 }
 
 #[cfg(not(target_os = "android"))]
+impl DesktopXrMode {
+    fn gpu_timestamps_enabled(&self) -> bool {
+        match self {
+            Self::Clear { .. } => false,
+            Self::Mclone { options } | Self::Real { options, .. } => options.gpu_timestamps,
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
 pub(crate) fn run(options: XrClearSmokeOptions) -> Result<()> {
     run_desktop_xr(DesktopXrMode::Clear {
         frame_limit: options.frame_limit,
@@ -282,8 +292,9 @@ fn create_graphics_session_probe(
     display_refresh_supported: bool,
     mode: DesktopXrMode,
 ) -> Result<()> {
-    let graphics = graphics_metal::create_graphics_session(instance, system)
-        .context("create OpenXR Metal graphics session")?;
+    let graphics =
+        graphics_metal::create_graphics_session(instance, system, mode.gpu_timestamps_enabled())
+            .context("create OpenXR Metal graphics session")?;
     let stage = mclone_xr_host::create_stage_reference_space(&graphics.session)?;
     println!(
         "OpenXR Metal session: runtime_device='{}' matched_adapter='{}'",
@@ -310,8 +321,9 @@ fn create_graphics_session_probe(
     display_refresh_supported: bool,
     mode: DesktopXrMode,
 ) -> Result<()> {
-    let graphics = graphics_vulkan::create_graphics_session(instance, system)
-        .context("create OpenXR Vulkan graphics session")?;
+    let graphics =
+        graphics_vulkan::create_graphics_session(instance, system, mode.gpu_timestamps_enabled())
+            .context("create OpenXR Vulkan graphics session")?;
     let stage = mclone_xr_host::create_stage_reference_space(&graphics.session)?;
     println!(
         "OpenXR Vulkan session: physical_device='{}' api={} queue_family={}",
@@ -681,6 +693,7 @@ struct DesktopXrFrameLoop<'a> {
     ordinary_gamepad_input: XrControllerInputRouter,
     controller_summary: XrControllerInputSummary,
     frame_pipeline_accountant: FramePipelineAccountant,
+    gpu_timestamp_capture: mclone_render::gpu_timestamps::GpuTimestampCapture,
     companion: &'a mut Option<CompanionWindow>,
     companion_running_announced: bool,
     window_requested_exit: bool,
@@ -747,6 +760,8 @@ impl mclone_xr_host::OpenXrFrameLoopHandler<platform_graphics::AppGraphics>
         )?;
         let controller_poll_ms = elapsed_ms(controller_poll_start.elapsed());
         self.controller_summary.record(&input);
+        let gpu_timestamp_frame = self.gpu_timestamp_capture.begin_frame(self.device);
+        let gpu_timestamps = gpu_timestamp_frame.as_ref();
         let summary = if let Some(mclone) = self.mclone.as_mut() {
             if let Some(collector) = self.ordinary_gamepad.as_mut() {
                 let poll = collector.poll()?;
@@ -779,6 +794,7 @@ impl mclone_xr_host::OpenXrFrameLoopHandler<platform_graphics::AppGraphics>
                     right,
                     mclone,
                     &input,
+                    gpu_timestamps,
                 )?,
                 (
                     mclone_xr_host::XrRenderMode::ArrayPerEye,
@@ -792,6 +808,7 @@ impl mclone_xr_host::OpenXrFrameLoopHandler<platform_graphics::AppGraphics>
                     mclone,
                     &input,
                     false,
+                    gpu_timestamps,
                 )?,
                 (
                     mclone_xr_host::XrRenderMode::ArrayMultiview,
@@ -805,6 +822,7 @@ impl mclone_xr_host::OpenXrFrameLoopHandler<platform_graphics::AppGraphics>
                     mclone,
                     &input,
                     true,
+                    gpu_timestamps,
                 )?,
                 (mode, family) => {
                     bail!(
@@ -826,6 +844,10 @@ impl mclone_xr_host::OpenXrFrameLoopHandler<platform_graphics::AppGraphics>
             }
             None
         };
+        if let Some(gpu_timestamp_frame) = gpu_timestamp_frame {
+            self.gpu_timestamp_capture
+                .finish_frame(self.device, self.queue, gpu_timestamp_frame);
+        }
         Ok(DesktopXrFrameOutput {
             summary,
             controller_poll_ms,
@@ -1018,6 +1040,7 @@ fn run_smoke_frames(
             options.render_mode_cycle
         }
     };
+    let gpu_timestamps_enabled = mode.gpu_timestamps_enabled();
     // Borrow-only classification captured before the `mode` match below moves
     // `options` out: whether to spawn the desktop companion window, and the
     // human label for the completion line.
@@ -1185,6 +1208,11 @@ fn run_smoke_frames(
         frame_pipeline_accountant: FramePipelineAccountant::new_live(
             xr_frame_pipeline_accounting_config(display_refresh.current_rate.map(f64::from)),
         ),
+        gpu_timestamp_capture: mclone_render::gpu_timestamps::GpuTimestampCapture::new(
+            &graphics.device,
+            &graphics.queue,
+            gpu_timestamps_enabled,
+        ),
         companion: &mut companion,
         companion_running_announced: false,
         window_requested_exit: false,
@@ -1205,6 +1233,14 @@ fn run_smoke_frames(
     if let Some(mclone) = handler.mclone.as_ref() {
         print_mclone_summary(mclone);
     }
+    handler
+        .gpu_timestamp_capture
+        .poll_completed(&graphics.device);
+    println!(
+        "MCLONE_DESKTOP_XR_GPU_TIMESTAMPS {}",
+        serde_json::to_string(&handler.gpu_timestamp_capture.report())
+            .context("serialize desktop XR GPU timestamp report")?
+    );
     // Headset-menu EXITING already left the runtime stopped; a window close or a
     // completed frame budget still needs an explicit app-driven EXITING handshake.
     if outcome.exit != mclone_xr_host::OpenXrRunExit::Runtime {
@@ -1422,6 +1458,7 @@ fn render_desktop_xr_frame(
     right_eye: &mut platform_graphics::OpenXrEyeState,
     mclone: &mut DesktopXrSceneHost,
     input: &XrInputFrame,
+    gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
 ) -> Result<XrTerrainFrameSummary> {
     let stereo_views =
         mclone_xr_host::locate_stereo_views(frame.session(), stage, frame.predicted_display_time())
@@ -1454,11 +1491,13 @@ fn render_desktop_xr_frame(
                 color_view: left_target.color_view(),
                 depth: &left_target.eye().depth,
                 size: [left_target.eye().width, left_target.eye().height],
+                gpu_timestamps,
             },
             right: XrTerrainEyeTarget {
                 color_view: right_target.color_view(),
                 depth: &right_target.eye().depth,
                 size: [right_target.eye().width, right_target.eye().height],
+                gpu_timestamps,
             },
         },
     );
@@ -1483,6 +1522,7 @@ fn render_desktop_xr_array_frame(
     mclone: &mut DesktopXrSceneHost,
     input: &XrInputFrame,
     multiview: bool,
+    gpu_timestamps: Option<&mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
 ) -> Result<XrTerrainFrameSummary> {
     let stereo_views =
         mclone_xr_host::locate_stereo_views(frame.session(), stage, frame.predicted_display_time())
@@ -1507,6 +1547,7 @@ fn render_desktop_xr_array_frame(
                 color_view: target.color_array_view(),
                 depth: &target.stereo().depth,
                 size: [target.stereo().width, target.stereo().height],
+                gpu_timestamps,
             }),
         )
     } else {
@@ -1522,11 +1563,13 @@ fn render_desktop_xr_array_frame(
                     color_view: target.color_left_view(),
                     depth: &target.stereo().depth.left,
                     size: [target.stereo().width, target.stereo().height],
+                    gpu_timestamps,
                 },
                 right: XrTerrainEyeTarget {
                     color_view: target.color_right_view(),
                     depth: &target.stereo().depth.right,
                     size: [target.stereo().width, target.stereo().height],
+                    gpu_timestamps,
                 },
             },
         )

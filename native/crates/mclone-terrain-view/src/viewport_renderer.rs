@@ -3,6 +3,7 @@ use std::mem::size_of;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::mpsc;
 
+use mclone_render::{GpuPassId, gpu_timestamps::GpuTimestampFrameEncoder};
 use mclone_render_color::{RenderTargetColorTransform, color_transform_wgpu};
 use mclone_worldgen::levelgen::{
     McloneOverworldSamplingTopology, McloneOverworldVegetationPlanCache, McloneTreeFamily,
@@ -55,6 +56,7 @@ pub struct TerrainHorizonRenderTarget<'a> {
     pub color_store: wgpu::StoreOp,
     pub depth_load: wgpu::LoadOp<f32>,
     pub depth_store: wgpu::StoreOp,
+    pub gpu_timestamps: Option<&'a GpuTimestampFrameEncoder>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -3476,6 +3478,7 @@ impl TerrainHorizonRenderer {
             wgpu::StoreOp::Store,
             wgpu::LoadOp::Clear(0.0),
             None,
+            None,
             width,
             height,
             presentation,
@@ -3504,6 +3507,7 @@ impl TerrainHorizonRenderer {
             target.color_store,
             target.depth_load,
             Some(target.depth_store),
+            target.gpu_timestamps,
             width,
             height,
             presentation,
@@ -3540,6 +3544,7 @@ impl TerrainHorizonRenderer {
             target.color_store,
             target.depth_load,
             Some(target.depth_store),
+            target.gpu_timestamps,
             width,
             height,
             presentation,
@@ -3559,6 +3564,7 @@ impl TerrainHorizonRenderer {
         color_store: wgpu::StoreOp,
         depth_load: wgpu::LoadOp<f32>,
         depth_store: Option<wgpu::StoreOp>,
+        gpu_timestamps: Option<&GpuTimestampFrameEncoder>,
         width: u32,
         height: u32,
         presentation: TerrainHorizonPresentation,
@@ -3627,7 +3633,10 @@ impl TerrainHorizonRenderer {
             {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("mclone_terrain_horizon_compute_pass"),
-                    timestamp_writes: None,
+                    timestamp_writes: gpu_timestamps.and_then(|timestamps| {
+                        timestamps
+                            .compute_pass_timestamp_writes(GpuPassId::TerrainHorizonRefillCompute)
+                    }),
                 });
                 pass.set_pipeline(
                     self.renderer
@@ -3783,7 +3792,11 @@ impl TerrainHorizonRenderer {
                 {
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("mclone_terrain_horizon_prepare_vertices"),
-                        timestamp_writes: None,
+                        timestamp_writes: gpu_timestamps.and_then(|timestamps| {
+                            timestamps.compute_pass_timestamp_writes(
+                                GpuPassId::TerrainHorizonPrepareCompute,
+                            )
+                        }),
                     });
                     pass.set_pipeline(
                         self.renderer
@@ -4022,6 +4035,9 @@ impl TerrainHorizonRenderer {
                         }),
                     }),
                     stencil_ops: None,
+                }),
+                timestamp_writes: gpu_timestamps.and_then(|timestamps| {
+                    timestamps.render_pass_timestamp_writes(GpuPassId::TerrainHorizon)
                 }),
                 ..Default::default()
             });

@@ -353,6 +353,7 @@ pub struct XrTerrainEyeTarget<'a> {
     pub color_view: &'a wgpu::TextureView,
     pub depth: &'a ChunkDepthTarget,
     pub size: [u32; 2],
+    pub gpu_timestamps: Option<&'a mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
 }
 
 #[derive(Clone, Copy)]
@@ -360,6 +361,7 @@ pub struct XrTerrainMultiviewTarget<'a> {
     pub color_view: &'a wgpu::TextureView,
     pub depth: &'a ChunkMultiviewDepthTarget,
     pub size: [u32; 2],
+    pub gpu_timestamps: Option<&'a mclone_render::gpu_timestamps::GpuTimestampFrameEncoder>,
 }
 
 #[derive(Clone, Copy)]
@@ -2376,6 +2378,7 @@ impl McloneSceneHost {
                     render_view,
                     fog: render_options.fog,
                     view_slot,
+                    gpu_timestamps: target.gpu_timestamps,
                 })?;
         }
         if let Some((gate_renderer, gate)) = opaque_world_gate {
@@ -2570,21 +2573,43 @@ impl McloneSceneHost {
             target.size,
             sky_clear_color,
         );
+        if let Some(gpu_timestamps) = target.gpu_timestamps {
+            render_target = render_target.with_gpu_timestamps(gpu_timestamps);
+        }
+        let frame_target = RenderFrameTarget::color(target.color_view, target.size);
+        let frame_target = target.gpu_timestamps.map_or(frame_target, |timestamps| {
+            frame_target.with_gpu_timestamps(timestamps)
+        });
         if include_sky {
             let sky_start = self.services.clock.now();
-            self.sky.render_multiview(
-                device,
-                queue,
-                &mut encoder,
-                target.color_view,
-                sky_clear_color,
-                [
-                    terrain_views[0].sky_view_projection(),
-                    terrain_views[1].sky_view_projection(),
-                ],
-                time_of_day,
-                sun_angle,
-            )?;
+            let sky_view_projections = [
+                terrain_views[0].sky_view_projection(),
+                terrain_views[1].sky_view_projection(),
+            ];
+            if let Some(gpu_timestamps) = target.gpu_timestamps {
+                self.sky.render_multiview_with_gpu_timestamps(
+                    device,
+                    queue,
+                    &mut encoder,
+                    target.color_view,
+                    sky_clear_color,
+                    sky_view_projections,
+                    time_of_day,
+                    sun_angle,
+                    gpu_timestamps,
+                )?;
+            } else {
+                self.sky.render_multiview(
+                    device,
+                    queue,
+                    &mut encoder,
+                    target.color_view,
+                    sky_clear_color,
+                    sky_view_projections,
+                    time_of_day,
+                    sun_angle,
+                )?;
+            }
             if let Some(timing) = timing.as_deref_mut() {
                 timing.multiview_sky_ms = elapsed_ms(self.services.clock.elapsed_since(sky_start));
             }
@@ -2690,6 +2715,7 @@ impl McloneSceneHost {
                     target.size,
                     terrain_views,
                     terrain_options[0].fog,
+                    target.gpu_timestamps,
                 )
                 .context("render XR procedural horizon multiview")?;
         }
@@ -2756,7 +2782,7 @@ impl McloneSceneHost {
                     device,
                     queue,
                     &mut encoder,
-                    RenderFrameTarget::color(target.color_view, target.size),
+                    frame_target,
                     target.depth,
                     terrain_views,
                     Some(gate),
@@ -2774,8 +2800,7 @@ impl McloneSceneHost {
                     device,
                     queue,
                     &mut encoder,
-                    RenderFrameTarget::color(target.color_view, target.size)
-                        .with_depth(&target.depth.view),
+                    frame_target.with_depth(&target.depth.view),
                     terrain_views,
                     terrain_options,
                     &actor_instances,
@@ -2817,8 +2842,7 @@ impl McloneSceneHost {
                     device,
                     queue,
                     &mut encoder,
-                    RenderFrameTarget::color(target.color_view, target.size)
-                        .with_depth(&target.depth.view),
+                    frame_target.with_depth(&target.depth.view),
                     terrain_views,
                     [options; 2],
                     &actors.instances,
@@ -2907,7 +2931,7 @@ impl McloneSceneHost {
                     device,
                     queue,
                     &mut encoder,
-                    RenderFrameTarget::color(target.color_view, target.size),
+                    frame_target,
                     underwater_overlays,
                 )
                 .context("render XR underwater screen effect multiview")?;
@@ -2916,7 +2940,7 @@ impl McloneSceneHost {
                     device,
                     queue,
                     &mut encoder,
-                    RenderFrameTarget::color(target.color_view, target.size),
+                    frame_target,
                     xr_head_comfort_fade_overlays(self.head_comfort),
                 )
                 .context("render XR head comfort fade multiview")?;
@@ -3056,6 +3080,9 @@ impl McloneSceneHost {
         render_views: [ChunkRenderView; 2],
     ) -> Result<XrWorldOverlayStats> {
         let overlay_target = RenderFrameTarget::color(target.color_view, target.size);
+        let overlay_target = target.gpu_timestamps.map_or(overlay_target, |timestamps| {
+            overlay_target.with_gpu_timestamps(timestamps)
+        });
         let selection_outline = self.current_xr_selection_outline();
         let lens_position =
             (render_views[0].camera_position + render_views[1].camera_position) * 0.5;
@@ -4305,12 +4332,11 @@ impl McloneSceneHost {
                 _ => "mclone_xr_terrain_eye_encoder",
             }),
         });
-        let frame = RenderFrameContext::new(
-            device,
-            queue,
-            &mut encoder,
-            RenderFrameTarget::color(target.color_view, target.size),
-        );
+        let frame_target = RenderFrameTarget::color(target.color_view, target.size);
+        let frame_target = target.gpu_timestamps.map_or(frame_target, |timestamps| {
+            frame_target.with_gpu_timestamps(timestamps)
+        });
+        let frame = RenderFrameContext::new(device, queue, &mut encoder, frame_target);
         let gui_scale = GuiScale::from_pixels(XR_MENU_PANEL_PIXELS[0], XR_MENU_PANEL_PIXELS[1]);
         let ui_state = self.current_ui_render_state();
         let session_projection = self.session_projection();

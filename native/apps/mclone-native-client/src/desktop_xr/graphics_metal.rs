@@ -240,12 +240,13 @@ impl Graphics for AppGraphics {
 pub(super) fn create_graphics_session(
     xr_instance: &xr::Instance,
     system: xr::SystemId,
+    gpu_timestamps_enabled: bool,
 ) -> Result<MetalGraphicsSession> {
     let requirements = xr_instance
         .graphics_requirements::<AppGraphics>(system)
         .context("query OpenXR Metal graphics requirements")?;
     let (device, queue, adapter_name, required_device_name) =
-        create_matching_metal_device_and_queue(requirements.metal_device)?;
+        create_matching_metal_device_and_queue(requirements.metal_device, gpu_timestamps_enabled)?;
     let command_queue = metal_command_queue_ptr(&queue);
 
     let (session, frame_wait, frame_stream) = unsafe {
@@ -398,6 +399,7 @@ pub(super) fn create_stereo(
 
 fn create_matching_metal_device_and_queue(
     required_device: *mut c_void,
+    gpu_timestamps_enabled: bool,
 ) -> Result<(wgpu::Device, wgpu::Queue, String, String)> {
     let required_device_ref = unsafe { metal::DeviceRef::from_ptr(required_device.cast()) };
     let required_device_name = required_device_ref.name().to_string();
@@ -410,7 +412,12 @@ fn create_matching_metal_device_and_queue(
     for adapter in instance.enumerate_adapters(wgpu::Backends::METAL) {
         let info = adapter.get_info();
         let adapter_name = info.name.clone();
-        let required_features = adapter.features() & wgpu::Features::MULTIVIEW;
+        let requested_features = if gpu_timestamps_enabled {
+            wgpu::Features::MULTIVIEW | wgpu::Features::TIMESTAMP_QUERY
+        } else {
+            wgpu::Features::MULTIVIEW
+        };
+        let required_features = adapter.features() & requested_features;
         match pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("mclone_xr_metal_device"),
             required_features,

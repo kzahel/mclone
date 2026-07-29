@@ -245,3 +245,6 @@ series so `git log --grep "Topic: ..."` finds the whole chain.
 - `desktop-openxr-validation` — Windows VDXR and macOS/Linux WiVRn runtime
   bootstrap, headset-backed smoke evidence, Vulkan interop, and remaining
   desktop OpenXR hardware acceptance
+- `opt-in-gpu-pass-attribution` — zero-cost-when-disabled, bounded
+  asynchronous whole-pass timestamps across native window and XR paths, with
+  Quest runtime-counter cross-checks

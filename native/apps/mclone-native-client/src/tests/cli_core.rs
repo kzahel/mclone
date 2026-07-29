@@ -201,8 +201,24 @@ fn cli_parses_steamos_window_profile_and_physical_extent() {
             platform_profile: WindowPlatformProfile::SteamOs,
             initial_width: 1280,
             initial_height: 800,
+            gpu_timestamps: false,
         }
     );
+}
+
+#[test]
+fn cli_enables_window_gpu_timestamps_only_when_requested() {
+    let cli = Cli::parse(["--gpu-timestamps".to_owned()]).unwrap();
+    assert!(matches!(
+        cli,
+        Cli::Window {
+            window: NativeWindowOptions {
+                gpu_timestamps: true,
+                ..
+            },
+            ..
+        }
+    ));
 }
 
 #[test]

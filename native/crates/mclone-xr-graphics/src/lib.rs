@@ -154,6 +154,7 @@ pub mod vulkan {
         xr_instance: &xr::Instance,
         system: xr::SystemId,
         device_label: &'static str,
+        gpu_timestamps_enabled: bool,
     ) -> Result<VulkanGraphicsSession> {
         let vk_target_version = vk::make_api_version(0, 1, 1, 0);
         let vk_target_version_xr = xr::Version::new(1, 1, 0);
@@ -261,7 +262,8 @@ pub mod vulkan {
             .context("expose OpenXR Vulkan physical device to wgpu")?;
         multiview_diagnostics.wgpu_adapter_multiview =
             exposed_adapter.features.contains(wgpu::Features::MULTIVIEW);
-        let required_features = optional_openxr_wgpu_features(exposed_adapter.features);
+        let required_features =
+            optional_openxr_wgpu_features(exposed_adapter.features, gpu_timestamps_enabled);
         let mut enabled_extensions = exposed_adapter
             .adapter
             .required_device_extensions(required_features);
@@ -429,10 +431,16 @@ pub mod vulkan {
             .any(|extension| matches!(extension.extension_name_as_c_str(), Ok(extension_name) if extension_name == name))
     }
 
-    fn optional_openxr_wgpu_features(adapter_features: wgpu::Features) -> wgpu::Features {
+    fn optional_openxr_wgpu_features(
+        adapter_features: wgpu::Features,
+        gpu_timestamps_enabled: bool,
+    ) -> wgpu::Features {
         let mut features = wgpu::Features::empty();
         if adapter_features.contains(wgpu::Features::MULTIVIEW) {
             features |= wgpu::Features::MULTIVIEW;
+        }
+        if gpu_timestamps_enabled && adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY) {
+            features |= wgpu::Features::TIMESTAMP_QUERY;
         }
         features
     }
