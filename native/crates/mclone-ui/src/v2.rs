@@ -4028,14 +4028,17 @@ fn options_category_rows(
                     UiWidget::cycle(
                         UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY,
                         ph,
-                        "Distant Quality",
+                        "LOD Quality",
                         state.distant_terrain_quality.map_or_else(
                             || "Custom".to_owned(),
                             |quality| quality.display_label(state.distant_terrain_active_tier),
                         ),
                     )
                     .action(GameUiAction::SetDistantTerrainQuality(
-                        state.distant_terrain_quality.unwrap_or_default().next(),
+                        state.distant_terrain_quality.map_or(
+                            crate::GameDistantTerrainQuality::Quality,
+                            crate::GameDistantTerrainQuality::next,
+                        ),
                     ))
                     .enabled(
                         state.terrain_presentation == crate::GameTerrainPresentation::Experimental

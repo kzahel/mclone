@@ -30,6 +30,7 @@ interface SmokeRuntime {
     eye: [number, number, number],
     target: [number, number, number],
   ) => WasmReport | null;
+  setDistantTerrainQualityForSmoke?: (quality: string) => WasmReport | null;
   frameInteractionSurface?: () => WasmReport | null;
   renderOneFrameForSmoke?: () => Promise<WasmReport | null>;
   renderHalfSpaceTerrainProof?: () => Promise<WasmReport | null>;
@@ -361,6 +362,9 @@ export function installWebSmokeObserver(
   runtime.frameEmbeddedPreview = () => apply((session) => session.frameEmbeddedPreview());
   runtime.frameTerrainComposition = (eye, target) => apply(
     (session) => session.frameTerrainComposition(...eye, ...target),
+  );
+  runtime.setDistantTerrainQualityForSmoke = (quality) => apply(
+    (session) => session.setDistantTerrainQualityForSmoke(quality),
   );
   runtime.frameInteractionSurface = () => {
     const report = apply((session) => session.frameInteractionSurface());

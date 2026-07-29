@@ -2299,8 +2299,8 @@ impl GameDistantTerrainQuality {
     pub fn display_label(self, active_tier: Option<GameDistantTerrainActiveTier>) -> String {
         if self == Self::Adaptive {
             active_tier.map_or_else(
-                || self.label().to_owned(),
-                |active| format!("{} ({})", self.label(), active.label()),
+                || "Auto".to_owned(),
+                |active| format!("Auto ({})", active.label()),
             )
         } else {
             self.label().to_owned()

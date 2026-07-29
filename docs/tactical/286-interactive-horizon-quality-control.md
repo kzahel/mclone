@@ -18,13 +18,13 @@ Extend the shared Graphics page:
 ```text
 Graphics
   Distant Terrain: Off | Experimental
-  Distant Quality: Quality | Balanced | Performance | Adaptive
+  LOD Quality: Quality | Balanced | Performance | Adaptive
 ```
 
 The selection must be persisted, apply in the current session, and use the
 same shared UI action and scene policy on every client. While Adaptive is
 selected, the row must expose its current tier, for example
-`Adaptive (Balanced)`, so visual judgments can be correlated with the
+`Auto (Balanced)`, so visual judgments can be correlated with the
 controller's decision.
 
 ## Contracts
@@ -80,8 +80,8 @@ controller's decision.
 
 ### Stage C: shared Graphics UI and active feedback
 
-1. Put Distant Quality immediately after Distant Terrain.
-2. Show the stored fixed label or `Adaptive (<active tier>)`.
+1. Put LOD Quality immediately after Distant Terrain.
+2. Show the stored fixed label or `Auto (<active tier>)`.
 3. Disable interaction when Distant Terrain is Off or unavailable.
 4. Cover layout, click action, unavailable state, and adaptive-label updates.
 
@@ -105,4 +105,3 @@ interactive persisted control, a live selection changes the current shared
 terrain topology without session replacement or duplicate residency, Adaptive
 shows its current tier, and inspected mono/browser/stereo/XR pixels remain
 continuous through the available hardware gates.
-

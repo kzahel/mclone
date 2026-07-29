@@ -3142,8 +3142,24 @@ impl TerrainHorizonRenderer {
             return Ok(false);
         }
         self.topology = topology;
-        for slot in &mut self.slots {
-            slot.prepared_vertices_valid = false;
+        let resource_slots_per_level = self
+            .clipmap
+            .config()
+            .slots_per_level()
+            .checked_add(TERRAIN_HORIZON_STAGING_SLOTS_PER_LEVEL)
+            .and_then(|slots| usize::try_from(slots).ok())
+            .expect("bounded terrain resource slots per level fit usize");
+        for (level, level_slots) in self.slots.chunks_mut(resource_slots_per_level).enumerate() {
+            let level = u32::try_from(level).expect("bounded terrain slot level fits u32");
+            let render_cell_stride = topology.render_cell_stride(level);
+            let parent_render_cell_stride = topology.parent_render_cell_stride(level);
+            for slot in level_slots {
+                if slot.prepared_render_cell_stride != render_cell_stride
+                    || slot.prepared_parent_render_cell_stride != parent_render_cell_stride
+                {
+                    slot.prepared_vertices_valid = false;
+                }
+            }
         }
         Ok(true)
     }

@@ -86,8 +86,12 @@ if (
 }
 const terrainCompositionProbe = process.argv.includes("--terrain-composition-probe")
   || process.env.MCLONE_NATIVE_WEB_TERRAIN_COMPOSITION_PROBE === "1";
+const distantQualityLiveProbe = process.argv.includes("--distant-quality-live-probe");
 if (terrainCompositionProbe && terrainPresentation !== "composed") {
   throw new Error("--terrain-composition-probe requires --terrain-presentation composed");
+}
+if (distantQualityLiveProbe && !terrainCompositionProbe) {
+  throw new Error("--distant-quality-live-probe requires --terrain-composition-probe");
 }
 // The composition probe deliberately runs the full shared quality tier. Keep
 // its slow correctness capture separate from ordinary app-smoke timing so the
@@ -139,6 +143,18 @@ const initialGrassDetail = grassDetailArgIndex >= 0
   : "";
 if (initialGrassDetail && !["off", "sparse", "lush", "ultra"].includes(initialGrassDetail)) {
   throw new Error(`--grass-detail requires off, sparse, lush, or ultra; got ${initialGrassDetail}`);
+}
+const distantQualityArgIndex = process.argv.indexOf("--initial-distant-quality");
+const initialDistantQuality = distantQualityArgIndex >= 0
+  ? String(process.argv[distantQualityArgIndex + 1] ?? "")
+  : "";
+if (
+  initialDistantQuality
+  && !["quality", "balanced", "performance", "adaptive"].includes(initialDistantQuality)
+) {
+  throw new Error(
+    `--initial-distant-quality requires quality, balanced, performance, or adaptive; got ${initialDistantQuality}`,
+  );
 }
 const movementPerf = process.argv.includes("--movement-perf")
   || process.env.MCLONE_NATIVE_WEB_MOVEMENT_PERF === "1";
@@ -434,18 +450,23 @@ async function run() {
         return device;
       };
     });
-    if (initialLeafDetail || initialGrassDetail) {
-      await page.addInitScript(({ leafDetail, grassDetail }) => {
-        /** @type {{ leafDetail: string, grassDetail?: string }} */
+    if (initialLeafDetail || initialGrassDetail || initialDistantQuality) {
+      await page.addInitScript(({ leafDetail, grassDetail, distantQuality }) => {
+        /** @type {{ leafDetail: string, grassDetail?: string, distantTerrainQuality?: string }} */
         const preferences = {
           leafDetail: leafDetail || "blocky",
         };
         if (grassDetail) preferences.grassDetail = grassDetail;
+        if (distantQuality) preferences.distantTerrainQuality = distantQuality;
         globalThis.localStorage?.setItem("mclone.graphics.preferences.v1", JSON.stringify({
           schema: 1,
           preferences,
         }));
-      }, { leafDetail: initialLeafDetail, grassDetail: initialGrassDetail });
+      }, {
+        leafDetail: initialLeafDetail,
+        grassDetail: initialGrassDetail,
+        distantQuality: initialDistantQuality,
+      });
     }
     if (deathUiProbe) {
       await page.addInitScript(() => {
@@ -788,6 +809,93 @@ async function run() {
           eye,
           { timeout: terrainCompositionProbeTimeoutMs },
         );
+        let distantQualitySequence = null;
+        let distantQualityStoredPreference = null;
+        if (distantQualityLiveProbe) {
+          distantQualitySequence = [];
+          for (const quality of ["quality", "balanced", "performance", "adaptive"]) {
+            const before = await page.evaluate(() => ({
+              quality: globalThis.__mcloneWebApp?.state?.distantTerrainQuality,
+              preparedVertexDispatchesTotal:
+                Number(
+                  globalThis.__mcloneWebApp?.state
+                    ?.terrainViewPreparedVertexDispatchesTotal,
+                ) || 0,
+            }));
+            await page.evaluate(
+              (quality) => globalThis.__mcloneWebApp
+                ?.setDistantTerrainQualityForSmoke?.(quality),
+              quality,
+            );
+            await page.waitForTimeout(1_000);
+            const transitionState = await page.evaluate(() => {
+              const state = globalThis.__mcloneWebApp?.state;
+              return {
+                distantTerrainQuality: state?.distantTerrainQuality,
+                terrainViewFrameRevision: state?.terrainViewFrameRevision,
+                terrainViewPreparedVertexDispatches:
+                  state?.terrainViewPreparedVertexDispatches,
+                terrainViewTopologyAdaptive: state?.terrainViewTopologyAdaptive,
+                terrainViewTopologyActive: state?.terrainViewTopologyActive,
+                terrainViewTargetReady: state?.terrainViewTargetReady,
+              };
+            });
+            console.log(
+              `distant-quality-live ${quality}: ${JSON.stringify(transitionState)}`,
+            );
+            await page.waitForFunction(
+              ({ quality, before }) => {
+                const state = globalThis.__mcloneWebApp?.state;
+                const fixedTier = quality === "adaptive" ? null : quality;
+                return state?.distantTerrainQuality === quality
+                  && state.terrainViewTargetReady === true
+                  && (
+                    before.quality === quality
+                    || Number(state.terrainViewPreparedVertexDispatchesTotal)
+                      > before.preparedVertexDispatchesTotal
+                  )
+                  && Number(state.terrainViewPreparedVertexDispatches) === 0
+                  && state.terrainViewTopologyAdaptive === (quality === "adaptive")
+                  && (
+                    fixedTier === null
+                    || String(state.terrainViewTopologyActive).toLowerCase() === fixedTier
+                  );
+              },
+              { quality, before },
+              { timeout: terrainCompositionProbeTimeoutMs },
+            );
+            const state = await page.evaluate(() => globalThis.__mcloneWebApp.state);
+            const screenshot = `/tmp/mclone-distant-quality-web-${quality}.png`;
+            await canvas.screenshot({ path: screenshot, timeout: 60_000 });
+            distantQualitySequence.push({
+              selected: state.distantTerrainQuality,
+              adaptive: state.terrainViewTopologyAdaptive,
+              requestedUpper: state.terrainViewTopologyRequestedUpper,
+              active: state.terrainViewTopologyActive,
+              transitions: state.terrainViewTopologyTransitions,
+              drawnTiles: state.terrainViewDrawnTiles,
+              submittedTriangles: state.terrainViewSubmittedTriangles,
+              stride1Tiles: state.terrainViewStride1Tiles,
+              stride2Tiles: state.terrainViewStride2Tiles,
+              stride4Tiles: state.terrainViewStride4Tiles,
+              preparedVertexDispatches: state.terrainViewPreparedVertexDispatches,
+              preparedVertexDispatchesTotal:
+                state.terrainViewPreparedVertexDispatchesTotal,
+              screenshot,
+            });
+          }
+          distantQualityStoredPreference = await page.evaluate(() => {
+            const raw = globalThis.localStorage
+              ?.getItem("mclone.graphics.preferences.v1");
+            if (!raw) return null;
+            return JSON.parse(raw)?.preferences?.distantTerrainQuality ?? null;
+          });
+          if (distantQualityStoredPreference !== "adaptive") {
+            throw new Error(
+              `browser distant quality did not persist the final adaptive selection; got ${distantQualityStoredPreference}`,
+            );
+          }
+        }
         await page.evaluate(() => globalThis.__mcloneWebApp?.pauseRendering?.());
         await page.waitForFunction(
           () => globalThis.__mcloneWebApp?.state?.tickFrameBusy === false,
@@ -826,6 +934,8 @@ async function run() {
           pageScreenshotCaptured,
           canvasScreenshotPath,
           canvasPixels,
+          distantQualitySequence,
+          distantQualityStoredPreference,
           terrainView: {
             exactColumnCount: result.terrainViewExactColumnCount,
             drawnLevels: result.terrainViewDrawnLevels,
@@ -1859,6 +1969,7 @@ async function run() {
         blockInteractionProbe,
         remoteServer?.websocketUrl ?? null,
         initialGrassDetail || null,
+        initialDistantQuality || null,
       );
       assertNativeUiProbe(nativeUiProbe);
       console.log(JSON.stringify({
@@ -1870,6 +1981,7 @@ async function run() {
         appLoop,
         initialLeafDetail: initialLeafDetail || null,
         initialGrassDetail: initialGrassDetail || null,
+        initialDistantQuality: initialDistantQuality || null,
         remoteWebSocket,
         remoteWebSocketUrl: remoteServer?.websocketUrl ?? null,
         canvasPixels,
@@ -7714,6 +7826,7 @@ function assertSmokeResult(result, pageErrors, canvasPixels) {
  * @param {any} blockInteractionProbe
  * @param {string | null} remoteWebSocketUrl
  * @param {string | null} expectedGrassDetail
+ * @param {string | null} expectedDistantQuality
  */
 function assertAppLoopResult(
   result,
@@ -7725,12 +7838,23 @@ function assertAppLoopResult(
   blockInteractionProbe,
   remoteWebSocketUrl = null,
   expectedGrassDetail = null,
+  expectedDistantQuality = null,
 ) {
   if (pageErrors.length > 0) {
     throw new Error(`browser app page errors:\n${pageErrors.join("\n")}`);
   }
   if (!result?.ok || !result.ready) {
     throw new Error(`native web app loop failed:\n${JSON.stringify(result, null, 2)}`);
+  }
+  if (
+    expectedDistantQuality
+    && result.distantTerrainQuality !== expectedDistantQuality
+  ) {
+    throw new Error(`native web app did not restore distant terrain quality:\n${JSON.stringify({
+      expectedDistantQuality,
+      actual: result.distantTerrainQuality,
+      result,
+    }, null, 2)}`);
   }
   const expectedLoadedChunkCount = (result.radiusChunks * 2 + 1) ** 2;
   if (

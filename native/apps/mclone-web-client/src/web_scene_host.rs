@@ -1650,6 +1650,32 @@ impl WebSceneHost {
             .map_err(JsValue::from)
     }
 
+    /// Smoke-only live quality switch used to prove the same shared scene
+    /// effect that the Graphics row emits.
+    #[wasm_bindgen(js_name = setDistantTerrainQualityForSmoke)]
+    pub fn set_distant_terrain_quality_for_smoke(
+        &mut self,
+        quality: &str,
+    ) -> Result<JsValue, JsValue> {
+        let quality = match quality {
+            "quality" => mclone_ui::GameDistantTerrainQuality::Quality,
+            "balanced" => mclone_ui::GameDistantTerrainQuality::Balanced,
+            "performance" => mclone_ui::GameDistantTerrainQuality::Performance,
+            "adaptive" => mclone_ui::GameDistantTerrainQuality::Adaptive,
+            value => {
+                return Err(JsValue::from_str(&format!(
+                    "distant terrain quality requires quality, balanced, performance, or \
+                     adaptive; got {value}"
+                )));
+            }
+        };
+        self.host_mut()?
+            .request_distant_terrain_quality(quality)
+            .map_err(|error| JsValue::from_str(&format!("{error:#}")))?;
+        self.diagnostic_report(None, false, 0.0, false)
+            .map_err(JsValue::from)
+    }
+
     /// Aim at a loaded nearby surface for browser interaction receipts without
     /// exporting authored-world coordinates to the platform adapter.
     #[wasm_bindgen(js_name = frameInteractionSurface)]
@@ -3287,6 +3313,16 @@ impl WebSceneHost {
                     "terrainViewIndexBufferBytes",
                     terrain.terrain_index_buffer_bytes as f64,
                 )?;
+                report_set_number(
+                    &object,
+                    "terrainViewPreparedVertexDispatches",
+                    terrain.prepared_vertex_dispatches as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewPreparedVertexDispatchesTotal",
+                    terrain.prepared_vertex_dispatches_total as f64,
+                )?;
                 report_set_bool(
                     &object,
                     "terrainViewTopologyAdaptive",
@@ -4546,6 +4582,17 @@ impl WebSceneHost {
             self.last_frame.drawn_index_count as f64,
         )?;
         if let Some(host) = self.host.as_ref() {
+            report_set_string(
+                &object,
+                "distantTerrainQuality",
+                match host.distant_terrain_quality_preference() {
+                    Some(mclone_ui::GameDistantTerrainQuality::Quality) => "quality",
+                    Some(mclone_ui::GameDistantTerrainQuality::Balanced) => "balanced",
+                    Some(mclone_ui::GameDistantTerrainQuality::Performance) => "performance",
+                    Some(mclone_ui::GameDistantTerrainQuality::Adaptive) => "adaptive",
+                    None => "custom",
+                },
+            )?;
             report_set_string(
                 &object,
                 "grassDetail",
