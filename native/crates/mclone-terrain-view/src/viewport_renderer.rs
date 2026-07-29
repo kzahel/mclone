@@ -88,7 +88,7 @@ fn terrain_horizon_grid_indices(render_cell_stride: u32) -> Result<Vec<u16>, Str
         .checked_div(render_cell_stride)
         .filter(|_| render_cell_stride != 0)
         .ok_or("terrain horizon render-cell stride must be nonzero")?;
-    let vertices_per_axis = render_cells
+    let vertices_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
         .checked_add(1)
         .ok_or("terrain horizon grid axis overflow")?;
     let logical_vertices = vertices_per_axis
@@ -102,10 +102,12 @@ fn terrain_horizon_grid_indices(render_cell_stride: u32) -> Result<Vec<u16>, Str
     );
     for cell_z in 0..render_cells {
         for cell_x in 0..render_cells {
-            let north_west = cell_z * vertices_per_axis + cell_x;
-            let south_west = north_west + vertices_per_axis;
-            let north_east = north_west + 1;
-            let south_east = south_west + 1;
+            let sample_x = cell_x * render_cell_stride;
+            let sample_z = cell_z * render_cell_stride;
+            let north_west = sample_z * vertices_per_axis + sample_x;
+            let south_west = (sample_z + render_cell_stride) * vertices_per_axis + sample_x;
+            let north_east = north_west + render_cell_stride;
+            let south_east = south_west + render_cell_stride;
             for index in [
                 north_west, south_west, north_east, south_west, south_east, north_east,
             ] {
@@ -120,11 +122,11 @@ fn terrain_horizon_grid_indices(render_cell_stride: u32) -> Result<Vec<u16>, Str
 }
 
 fn terrain_horizon_prepared_vertex_byte_len(render_cell_stride: u32) -> Result<u64, String> {
-    let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
+    TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
         .checked_div(render_cell_stride)
         .filter(|_| render_cell_stride != 0)
         .ok_or("terrain horizon render-cell stride must be nonzero")?;
-    let vertices_per_axis = render_cells
+    let vertices_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
         .checked_add(1)
         .ok_or("terrain horizon prepared vertex axis overflow")?;
     u64::from(
@@ -261,7 +263,13 @@ pub struct TerrainHorizonFrameStats {
     pub tree_batch_rebuilds: u32,
     pub tree_batch_resident_bytes: u64,
     pub terrain_submitted_indices: u32,
+    pub terrain_submitted_triangles: u32,
     pub terrain_logical_vertices: u32,
+    pub terrain_stride_1_tiles: u32,
+    pub terrain_stride_2_tiles: u32,
+    pub terrain_stride_4_tiles: u32,
+    pub terrain_index_buffer_bytes: u64,
+    pub topology: super::TerrainHorizonTopology,
     pub vertex_count: u32,
     pub vegetation_ready_tiles: u32,
     pub pending_vegetation_tiles: u32,
@@ -670,6 +678,8 @@ struct TerrainViewportGpuTile {
     prepared_vertex_write_bind_group: Option<wgpu::BindGroup>,
     prepared_vertices_valid: bool,
     prepared_outer_edge_flags: u32,
+    prepared_render_cell_stride: u32,
+    prepared_parent_render_cell_stride: u32,
     reference_sample_buffer: Option<wgpu::Buffer>,
     compute_bind_group: wgpu::BindGroup,
     render_bind_group: wgpu::BindGroup,
@@ -923,6 +933,8 @@ impl TerrainViewportGpuTile {
             prepared_vertex_write_bind_group,
             prepared_vertices_valid: false,
             prepared_outer_edge_flags: 0,
+            prepared_render_cell_stride: 0,
+            prepared_parent_render_cell_stride: 0,
             reference_sample_buffer,
             compute_bind_group,
             render_bind_group,
@@ -1085,13 +1097,10 @@ pub struct TerrainViewportRenderer {
     render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_multiview_render_pipeline: Option<wgpu::RenderPipeline>,
-    horizon_render_cell_stride: u32,
     horizon_indexed_geometry: bool,
     horizon_prepared_vertices: bool,
     horizon_prepared_vertex_bytes: u64,
-    horizon_index_buffer: Option<wgpu::Buffer>,
-    horizon_index_count: u32,
-    horizon_logical_vertex_count: u32,
+    horizon_index_grids: Vec<TerrainHorizonIndexGrid>,
     horizon_index_buffer_bytes: u64,
     tree_pipeline: wgpu::RenderPipeline,
     tree_multiview_pipeline: Option<wgpu::RenderPipeline>,
@@ -1133,6 +1142,22 @@ pub struct TerrainViewportRenderer {
     stale_result_count: u64,
     focus_request: Option<(TerrainPreviewProfile, i64, i32, i32)>,
     focus_y: f32,
+}
+
+struct TerrainHorizonIndexGrid {
+    render_cell_stride: u32,
+    buffer: wgpu::Buffer,
+    index_count: u32,
+    logical_vertex_count: u32,
+    byte_len: u64,
+}
+
+impl TerrainViewportRenderer {
+    fn horizon_index_grid(&self, render_cell_stride: u32) -> Option<&TerrainHorizonIndexGrid> {
+        self.horizon_index_grids
+            .iter()
+            .find(|grid| grid.render_cell_stride == render_cell_stride)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1246,7 +1271,7 @@ impl TerrainViewportRenderer {
             .checked_mul(size_of::<f32>() as u64)
             .ok_or("terrain viewport normal-height buffer size overflow")?;
         let horizon_prepared_vertex_bytes = if horizon_prepared_vertices {
-            terrain_horizon_prepared_vertex_byte_len(horizon_render_cell_stride)?
+            terrain_horizon_prepared_vertex_byte_len(1)?
         } else {
             0
         };
@@ -1256,36 +1281,39 @@ impl TerrainViewportRenderer {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let horizon_indices =
-            if pipeline_set == TerrainViewportPipelineSet::Horizon && horizon_indexed_geometry {
-                Some(terrain_horizon_grid_indices(horizon_render_cell_stride)?)
-            } else {
-                None
-            };
-        let horizon_index_count = horizon_indices.as_ref().map_or(0, |indices| {
-            u32::try_from(indices.len()).unwrap_or(u32::MAX)
-        });
-        let horizon_index_buffer_bytes =
-            u64::from(horizon_index_count).saturating_mul(size_of::<u16>() as u64);
-        let horizon_index_buffer = horizon_indices.map(|indices| {
-            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("mclone_terrain_horizon_grid_indices"),
-                size: horizon_index_buffer_bytes,
-                usage: wgpu::BufferUsages::INDEX,
-                mapped_at_creation: true,
-            });
-            {
-                let mut mapped = buffer.slice(..).get_mapped_range_mut();
-                for (target, index) in mapped.chunks_exact_mut(2).zip(indices) {
-                    target.copy_from_slice(&index.to_le_bytes());
+        let mut horizon_index_grids = Vec::new();
+        if pipeline_set == TerrainViewportPipelineSet::Horizon && horizon_indexed_geometry {
+            for render_cell_stride in super::TERRAIN_HORIZON_RENDER_CELL_STRIDES {
+                let indices = terrain_horizon_grid_indices(render_cell_stride)?;
+                let index_count = u32::try_from(indices.len()).unwrap_or(u32::MAX);
+                let byte_len = u64::from(index_count).saturating_mul(size_of::<u16>() as u64);
+                let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / render_cell_stride;
+                let logical_vertex_count = render_cells.saturating_add(1).pow(2);
+                let label =
+                    format!("mclone_terrain_horizon_grid_indices_stride_{render_cell_stride}");
+                let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some(&label),
+                    size: byte_len,
+                    usage: wgpu::BufferUsages::INDEX,
+                    mapped_at_creation: true,
+                });
+                {
+                    let mut mapped = buffer.slice(..).get_mapped_range_mut();
+                    for (target, index) in mapped.chunks_exact_mut(2).zip(indices) {
+                        target.copy_from_slice(&index.to_le_bytes());
+                    }
                 }
+                buffer.unmap();
+                horizon_index_grids.push(TerrainHorizonIndexGrid {
+                    render_cell_stride,
+                    buffer,
+                    index_count,
+                    logical_vertex_count,
+                    byte_len,
+                });
             }
-            buffer.unmap();
-            buffer
-        });
-        let horizon_render_cells =
-            TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / horizon_render_cell_stride;
-        let horizon_logical_vertex_count = horizon_render_cells.saturating_add(1).pow(2);
+        }
+        let horizon_index_buffer_bytes = horizon_index_grids.iter().map(|grid| grid.byte_len).sum();
         let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mclone_terrain_viewport_compute_layout"),
             entries: &[
@@ -1455,7 +1483,11 @@ impl TerrainViewportRenderer {
             ),
             (
                 "terrain_render_cell_stride",
-                f64::from(horizon_render_cell_stride),
+                f64::from(if horizon_indexed_geometry {
+                    1
+                } else {
+                    horizon_render_cell_stride
+                }),
             ),
         ];
         let horizon_vertex_entry = if horizon_prepared_vertices {
@@ -1760,13 +1792,10 @@ impl TerrainViewportRenderer {
             render_pipeline,
             horizon_render_pipeline,
             horizon_multiview_render_pipeline,
-            horizon_render_cell_stride,
             horizon_indexed_geometry,
             horizon_prepared_vertices,
             horizon_prepared_vertex_bytes,
-            horizon_index_buffer,
-            horizon_index_count,
-            horizon_logical_vertex_count,
+            horizon_index_grids,
             horizon_index_buffer_bytes,
             tree_pipeline,
             tree_multiview_pipeline,
@@ -3082,12 +3111,43 @@ pub struct TerrainHorizonRenderer {
     visible_vegetation_slots: Vec<bool>,
     visible_vegetation_view_masks: Vec<u32>,
     tree_batching: bool,
+    topology: super::TerrainHorizonTopology,
     tree_batch_caches: [TerrainHorizonTreeBatchCache; 2],
     active_tree_batch_cache: Option<usize>,
     tree_batch_use_clock: u64,
 }
 
 impl TerrainHorizonRenderer {
+    pub const fn topology(&self) -> super::TerrainHorizonTopology {
+        self.topology
+    }
+
+    pub fn set_topology(
+        &mut self,
+        topology: super::TerrainHorizonTopology,
+    ) -> Result<bool, String> {
+        if topology.level_count() != self.clipmap.config().level_count {
+            return Err(format!(
+                "terrain horizon topology has {} levels but clipmap has {}",
+                topology.level_count(),
+                self.clipmap.config().level_count,
+            ));
+        }
+        if !self.renderer.horizon_indexed_geometry
+            && topology.level_strides().any(|stride| stride != 1)
+        {
+            return Err("coarse terrain horizon topology requires indexed geometry".to_owned());
+        }
+        if topology == self.topology {
+            return Ok(false);
+        }
+        self.topology = topology;
+        for slot in &mut self.slots {
+            slot.prepared_vertices_valid = false;
+        }
+        Ok(true)
+    }
+
     pub fn reset_source(&mut self) {
         self.clipmap = TerrainClipmap::new(self.clipmap.config())
             .expect("an already validated terrain clipmap config remains valid");
@@ -3176,6 +3236,52 @@ impl TerrainHorizonRenderer {
         vegetation_executor: Option<Box<dyn TerrainVegetationExecutor>>,
         target_color_transform: RenderTargetColorTransform,
     ) -> Result<Self, String> {
+        let topology =
+            super::TerrainHorizonTopology::uniform(config.level_count, render_cell_stride)?;
+        Self::new_with_target_color_transform_and_topology(
+            device,
+            queue,
+            color_format,
+            width,
+            height,
+            material_atlas,
+            config,
+            topology,
+            indexed_geometry,
+            tree_batching,
+            prepared_vertices,
+            vegetation_executor,
+            target_color_transform,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_target_color_transform_and_topology(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        color_format: wgpu::TextureFormat,
+        width: u32,
+        height: u32,
+        material_atlas: TerrainPreviewMaterialAtlas<'_>,
+        config: TerrainClipmapConfig,
+        topology: super::TerrainHorizonTopology,
+        indexed_geometry: bool,
+        tree_batching: bool,
+        prepared_vertices: bool,
+        vegetation_executor: Option<Box<dyn TerrainVegetationExecutor>>,
+        target_color_transform: RenderTargetColorTransform,
+    ) -> Result<Self, String> {
+        if topology.level_count() != config.level_count {
+            return Err(format!(
+                "terrain horizon topology has {} levels but clipmap has {}",
+                topology.level_count(),
+                config.level_count,
+            ));
+        }
+        if !indexed_geometry && topology.level_strides().any(|stride| stride != 1) {
+            return Err("coarse terrain horizon topology requires indexed geometry".to_owned());
+        }
+        let render_cell_stride = 1_u32;
         if render_cell_stride == 0
             || !render_cell_stride.is_power_of_two()
             || TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS % render_cell_stride != 0
@@ -3261,6 +3367,7 @@ impl TerrainHorizonRenderer {
             visible_vegetation_slots: vec![false; resource_slot_count],
             visible_vegetation_view_masks: vec![0; resource_slot_count],
             tree_batching,
+            topology,
             tree_batch_caches: Default::default(),
             active_tree_batch_cache: None,
             tree_batch_use_clock: 0,
@@ -3624,6 +3731,8 @@ impl TerrainHorizonRenderer {
                     focus_y,
                     None,
                     0,
+                    1,
+                    1,
                     if multiview { 0b11 } else { 0b01 },
                     render_view_overrides,
                     presentation.fog,
@@ -3766,6 +3875,10 @@ impl TerrainHorizonRenderer {
                     resource.tile,
                     self.clipmap.config().level_count,
                 );
+                let render_cell_stride = self.topology.render_cell_stride(level.snapshot.level);
+                let parent_render_cell_stride = self
+                    .topology
+                    .parent_render_cell_stride(level.snapshot.level);
                 let slot = &mut self.slots[slot_index];
                 queue.write_buffer(
                     &slot.uniform_buffer,
@@ -3780,6 +3893,8 @@ impl TerrainHorizonRenderer {
                         focus_y,
                         inner_hole,
                         outer_edge_flags,
+                        render_cell_stride,
+                        parent_render_cell_stride,
                         view_mask,
                         render_view_overrides,
                         presentation.fog,
@@ -3788,7 +3903,9 @@ impl TerrainHorizonRenderer {
                 );
                 if self.renderer.horizon_prepared_vertices
                     && (!slot.prepared_vertices_valid
-                        || slot.prepared_outer_edge_flags != outer_edge_flags)
+                        || slot.prepared_outer_edge_flags != outer_edge_flags
+                        || slot.prepared_render_cell_stride != render_cell_stride
+                        || slot.prepared_parent_render_cell_stride != parent_render_cell_stride)
                 {
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("mclone_terrain_horizon_prepare_vertices"),
@@ -3820,9 +3937,7 @@ impl TerrainHorizonRenderer {
                             .expect("prepared horizon slot owns its write bind group"),
                         &[],
                     );
-                    let vertices_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
-                        / self.renderer.horizon_render_cell_stride
-                        + 1;
+                    let vertices_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS + 1;
                     pass.dispatch_workgroups(
                         vertices_per_axis.div_ceil(8),
                         vertices_per_axis.div_ceil(8),
@@ -3831,6 +3946,8 @@ impl TerrainHorizonRenderer {
                     drop(pass);
                     slot.prepared_vertices_valid = true;
                     slot.prepared_outer_edge_flags = outer_edge_flags;
+                    slot.prepared_render_cell_stride = render_cell_stride;
+                    slot.prepared_parent_render_cell_stride = parent_render_cell_stride;
                     prepared_vertex_dispatches = prepared_vertex_dispatches.saturating_add(1);
                 }
             }
@@ -3884,6 +4001,8 @@ impl TerrainHorizonRenderer {
                             focus_y,
                             inner_hole,
                             0,
+                            1,
+                            1,
                             view_mask,
                             render_view_overrides,
                             presentation.fog,
@@ -3962,6 +4081,8 @@ impl TerrainHorizonRenderer {
                         focus_y,
                         inner_hole,
                         0,
+                        1,
+                        1,
                         if multiview { 0b11 } else { 0b01 },
                         render_view_overrides,
                         presentation.fog,
@@ -4013,6 +4134,12 @@ impl TerrainHorizonRenderer {
         let mut drawn_tiles = 0_u32;
         let mut drawn_tree_tiles = 0_u32;
         let mut drawn_tree_instances = 0_u32;
+        let mut terrain_submitted_vertices = 0_u32;
+        let mut terrain_submitted_indices = 0_u32;
+        let mut terrain_logical_vertices = 0_u32;
+        let mut terrain_stride_1_tiles = 0_u32;
+        let mut terrain_stride_2_tiles = 0_u32;
+        let mut terrain_stride_4_tiles = 0_u32;
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("mclone_terrain_horizon_render_pass"),
@@ -4055,23 +4182,43 @@ impl TerrainHorizonRenderer {
             pass.set_pipeline(terrain_pipeline);
             pass.set_bind_group(1, &self.renderer._material_resources.bind_group, &[]);
             pass.set_bind_group(2, &self.renderer.exact_coverage.bind_group, &[]);
-            if let Some(index_buffer) = self.renderer.horizon_index_buffer.as_ref() {
-                pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
-            }
             for level in terrain_levels.iter().rev() {
                 let mut level_drawn = false;
+                let render_cell_stride = self.topology.render_cell_stride(level.snapshot.level);
+                let index_grid = self.renderer.horizon_indexed_geometry.then(|| {
+                    self.renderer
+                        .horizon_index_grid(render_cell_stride)
+                        .expect("validated horizon topology owns its retained index grid")
+                });
+                if let Some(index_grid) = index_grid {
+                    pass.set_index_buffer(index_grid.buffer.slice(..), wgpu::IndexFormat::Uint16);
+                }
                 for resource in &level.tiles {
                     if !self.visible_terrain_slots[resource.resource_slot as usize] {
                         continue;
                     }
                     let slot_index = resource.resource_slot as usize;
                     pass.set_bind_group(0, &self.slots[slot_index].render_bind_group, &[]);
-                    let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
-                        / self.renderer.horizon_render_cell_stride;
-                    if self.renderer.horizon_indexed_geometry {
-                        pass.draw_indexed(0..self.renderer.horizon_index_count, 0, 0..1);
+                    let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / render_cell_stride;
+                    let submitted_vertices = render_cells.pow(2) * 6;
+                    if let Some(index_grid) = index_grid {
+                        pass.draw_indexed(0..index_grid.index_count, 0, 0..1);
+                        terrain_submitted_indices =
+                            terrain_submitted_indices.saturating_add(index_grid.index_count);
+                        terrain_logical_vertices = terrain_logical_vertices
+                            .saturating_add(index_grid.logical_vertex_count);
                     } else {
-                        pass.draw(0..render_cells.pow(2) * 6, 0..1);
+                        pass.draw(0..submitted_vertices, 0..1);
+                        terrain_logical_vertices = terrain_logical_vertices
+                            .saturating_add(render_cells.saturating_add(1).pow(2));
+                    }
+                    terrain_submitted_vertices =
+                        terrain_submitted_vertices.saturating_add(submitted_vertices);
+                    match render_cell_stride {
+                        1 => terrain_stride_1_tiles = terrain_stride_1_tiles.saturating_add(1),
+                        2 => terrain_stride_2_tiles = terrain_stride_2_tiles.saturating_add(1),
+                        4 => terrain_stride_4_tiles = terrain_stride_4_tiles.saturating_add(1),
+                        _ => unreachable!("validated horizon topology uses 1/2/4 strides"),
                     }
                     drawn_tiles = drawn_tiles.saturating_add(1);
                     level_drawn = true;
@@ -4201,16 +4348,6 @@ impl TerrainHorizonRenderer {
             .unwrap_or(u32::MAX);
         let tree_proxy_vertex_count =
             tree_instance_count.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE);
-        let render_cells =
-            TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / self.renderer.horizon_render_cell_stride;
-        let terrain_submitted_vertices = drawn_tiles.saturating_mul(render_cells.pow(2) * 6);
-        let terrain_submitted_indices = if self.renderer.horizon_indexed_geometry {
-            terrain_submitted_vertices
-        } else {
-            0
-        };
-        let terrain_logical_vertices =
-            drawn_tiles.saturating_mul(self.renderer.horizon_logical_vertex_count);
         let vertex_count = terrain_submitted_vertices.saturating_add(
             drawn_tree_instances.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE),
         );
@@ -4366,7 +4503,13 @@ impl TerrainHorizonRenderer {
             tree_batch_rebuilds,
             tree_batch_resident_bytes,
             terrain_submitted_indices,
+            terrain_submitted_triangles: terrain_submitted_vertices / 3,
             terrain_logical_vertices,
+            terrain_stride_1_tiles,
+            terrain_stride_2_tiles,
+            terrain_stride_4_tiles,
+            terrain_index_buffer_bytes: self.renderer.horizon_index_buffer_bytes,
+            topology: self.topology,
             vertex_count,
             vegetation_ready_tiles,
             pending_vegetation_tiles,
@@ -4602,6 +4745,8 @@ fn terrain_horizon_uniform_bytes(
     focus_y: f32,
     inner_hole: Option<super::TerrainClipmapBounds>,
     normal_edge_flags: u32,
+    render_cell_stride: u32,
+    parent_render_cell_stride: u32,
     view_mask: u32,
     render_view_overrides: [Option<mclone_render::chunk::ChunkRenderView>; 2],
     fog: mclone_render::fog::RenderFog,
@@ -4615,6 +4760,8 @@ fn terrain_horizon_uniform_bytes(
                 | TERRAIN_HORIZON_NORMAL_EDGE_SOUTH),
         0
     );
+    debug_assert!(super::TERRAIN_HORIZON_RENDER_CELL_STRIDES.contains(&render_cell_stride));
+    debug_assert!(super::TERRAIN_HORIZON_RENDER_CELL_STRIDES.contains(&parent_render_cell_stride));
     let mut bytes = viewport_uniform_bytes_for_request_with_presentation(
         request,
         width,
@@ -4693,6 +4840,10 @@ fn terrain_horizon_uniform_bytes(
     const MULTIVIEW_OPTIONS_OFFSET: usize = 23 * 16;
     bytes[MULTIVIEW_OPTIONS_OFFSET..MULTIVIEW_OPTIONS_OFFSET + size_of::<u32>()]
         .copy_from_slice(&view_mask.to_le_bytes());
+    bytes[MULTIVIEW_OPTIONS_OFFSET + 4..MULTIVIEW_OPTIONS_OFFSET + 8]
+        .copy_from_slice(&render_cell_stride.to_le_bytes());
+    bytes[MULTIVIEW_OPTIONS_OFFSET + 8..MULTIVIEW_OPTIONS_OFFSET + 12]
+        .copy_from_slice(&parent_render_cell_stride.to_le_bytes());
     bytes
 }
 
@@ -5270,6 +5421,30 @@ mod tests {
     }
 
     #[test]
+    fn horizon_index_ladder_reuses_the_full_prepared_grid() {
+        let expected = [(1, 24_576, 49_152), (2, 6_144, 12_288), (4, 1_536, 3_072)];
+        let mut total_bytes = 0;
+        for (stride, index_count, byte_len) in expected {
+            let indices = terrain_horizon_grid_indices(stride).unwrap();
+            assert_eq!(indices.len(), index_count);
+            assert_eq!(indices.iter().copied().max(), Some(4_224));
+            assert!(indices.iter().all(|index| {
+                let index = u32::from(*index);
+                let x = index % 65;
+                let z = index / 65;
+                x.is_multiple_of(stride) && z.is_multiple_of(stride)
+            }));
+            assert_eq!(indices.len() * size_of::<u16>(), byte_len);
+            total_bytes += byte_len;
+        }
+        assert_eq!(total_bytes, 64_512);
+        assert_eq!(
+            terrain_horizon_prepared_vertex_byte_len(4).unwrap(),
+            terrain_horizon_prepared_vertex_byte_len(1).unwrap()
+        );
+    }
+
+    #[test]
     fn horizon_prepared_vertex_cache_has_an_exact_fixed_ledger() {
         let per_slot = terrain_horizon_prepared_vertex_byte_len(1).unwrap();
         assert_eq!(per_slot, u64::from(65_u32.pow(2)) * 16);
@@ -5351,10 +5526,11 @@ mod tests {
     fn horizon_shader_welds_fine_outer_edges_to_coarse_interpolation() {
         let shader = super::super::TERRAIN_PREVIEW_RENDER_WGSL;
         assert!(shader.contains("fn terrain_horizon_geometry_height("));
-        assert!(shader.contains("let rendered_x = sample_x / cell_stride;"));
-        assert!(shader.contains("let rendered_z = sample_z / cell_stride;"));
-        assert!(shader.contains("west_or_east && (rendered_z & 1) != 0"));
-        assert!(shader.contains("north_or_south && (rendered_x & 1) != 0"));
+        assert!(shader.contains("let parent_step = max(2 * parent_render_cell_stride, 2);"));
+        assert!(shader.contains("let remainder = sample_z % parent_step;"));
+        assert!(shader.contains("let remainder = sample_x % parent_step;"));
+        assert!(shader.contains("terrain_horizon_parent_render_cell_stride()"));
+        assert!(shader.contains("let vertices_per_axis = cells + 1u;"));
         assert!(shader.contains("stitched_height + 1.0"));
         assert!(shader.contains("fn terrain_indexed_vertex("));
         assert!(shader.contains("fn vertex_horizon_indexed_main("));

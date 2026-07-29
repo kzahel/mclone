@@ -10,9 +10,9 @@ use mclone_render::color_profile::RenderColorProfile;
 use mclone_terrain_view::{
     ExactPaintedCoverageSnapshot, TERRAIN_PREVIEW_MATERIAL_UV_COUNT, TerrainClipmapConfig,
     TerrainCompositionSourceIdentity, TerrainExactCoverageMode, TerrainHorizonFrameStats,
-    TerrainHorizonPresentation, TerrainHorizonRenderTarget, TerrainPreparedExactFrame,
-    TerrainPreviewCamera, TerrainPreviewMaterialAtlas, TerrainPreviewView,
-    TerrainVegetationExecutor, TerrainViewEngine, TerrainViewEngineConfig,
+    TerrainHorizonPresentation, TerrainHorizonRenderTarget, TerrainHorizonTopology,
+    TerrainPreparedExactFrame, TerrainPreviewCamera, TerrainPreviewMaterialAtlas,
+    TerrainPreviewView, TerrainVegetationExecutor, TerrainViewEngine, TerrainViewEngineConfig,
     TerrainViewSourceIdentity,
 };
 use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
@@ -73,7 +73,12 @@ pub struct SceneTerrainViewDiagnostics {
     pub tree_batch_rebuilds: u32,
     pub tree_batch_resident_bytes: u64,
     pub terrain_submitted_indices: u32,
+    pub terrain_submitted_triangles: u32,
     pub terrain_logical_vertices: u32,
+    pub terrain_stride_1_tiles: u32,
+    pub terrain_stride_2_tiles: u32,
+    pub terrain_stride_4_tiles: u32,
+    pub terrain_index_buffer_bytes: u64,
     pub target_ready: bool,
     pub tree_instance_count: u32,
     pub pending_vegetation_tiles: u32,
@@ -140,7 +145,7 @@ impl SceneTerrainViewState {
                 height: 1,
                 source,
                 clipmap: scene_terrain_clipmap_config(lod)?,
-                render_cell_stride: scene_terrain_render_cell_stride(),
+                topology: scene_terrain_topology(lod)?,
                 indexed_geometry: lod.indexed_geometry,
                 tree_batching: lod.tree_batching,
                 prepared_vertices: lod.prepared_vertices,
@@ -527,7 +532,12 @@ impl SceneTerrainViewState {
         self.diagnostics.tree_batch_rebuilds = stats.tree_batch_rebuilds;
         self.diagnostics.tree_batch_resident_bytes = stats.tree_batch_resident_bytes;
         self.diagnostics.terrain_submitted_indices = stats.terrain_submitted_indices;
+        self.diagnostics.terrain_submitted_triangles = stats.terrain_submitted_triangles;
         self.diagnostics.terrain_logical_vertices = stats.terrain_logical_vertices;
+        self.diagnostics.terrain_stride_1_tiles = stats.terrain_stride_1_tiles;
+        self.diagnostics.terrain_stride_2_tiles = stats.terrain_stride_2_tiles;
+        self.diagnostics.terrain_stride_4_tiles = stats.terrain_stride_4_tiles;
+        self.diagnostics.terrain_index_buffer_bytes = stats.terrain_index_buffer_bytes;
         self.diagnostics.target_ready = stats.target_ready;
         self.diagnostics.tree_instance_count = stats.tree_instance_count;
         self.diagnostics.pending_vegetation_tiles = stats.pending_vegetation_tiles;
@@ -544,8 +554,12 @@ impl SceneTerrainViewState {
     }
 }
 
-const fn scene_terrain_render_cell_stride() -> u32 {
-    1
+fn scene_terrain_topology(lod: TerrainLodSettings) -> Result<TerrainHorizonTopology> {
+    TerrainHorizonTopology::from_level_strides(
+        lod.level_count,
+        &lod.topology.level_strides(lod.level_count)?,
+    )
+    .map_err(anyhow::Error::msg)
 }
 
 fn scene_terrain_clipmap_config(lod: TerrainLodSettings) -> Result<TerrainClipmapConfig> {

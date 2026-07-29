@@ -57,6 +57,19 @@ if (terrainPresentation && !["exact-only", "composed"].includes(terrainPresentat
     `--terrain-presentation requires exact-only or composed; got ${terrainPresentation}`,
   );
 }
+const terrainLodTopologyArgIndex = process.argv.indexOf("--terrain-lod-topology");
+const terrainLodTopology = terrainLodTopologyArgIndex >= 0
+  ? String(process.argv[terrainLodTopologyArgIndex + 1] ?? "")
+  : "";
+if (
+  terrainLodTopology
+  && !["quality", "balanced", "performance"].includes(terrainLodTopology)
+  && !/^(?:1|2|4)(?:,(?:1|2|4))*$/.test(terrainLodTopology)
+) {
+  throw new Error(
+    "--terrain-lod-topology requires quality, balanced, performance, or a comma-separated 1/2/4 curve",
+  );
+}
 const terrainCompositionProbe = process.argv.includes("--terrain-composition-probe")
   || process.env.MCLONE_NATIVE_WEB_TERRAIN_COMPOSITION_PROBE === "1";
 if (terrainCompositionProbe && terrainPresentation !== "composed") {
@@ -627,6 +640,9 @@ async function run() {
       if (generationProfile) startupParameters.set("generationProfile", generationProfile);
       if (terrainPresentation) {
         startupParameters.set("terrainPresentation", terrainPresentation);
+      }
+      if (terrainLodTopology) {
+        startupParameters.set("terrainLodTopology", terrainLodTopology);
       }
       if (terrainCompositionProbe) startupParameters.set("qualityCapture", "1");
       if (screenshotEye) startupParameters.set("screenshotEye", screenshotEye);

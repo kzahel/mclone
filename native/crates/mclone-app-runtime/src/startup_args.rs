@@ -49,6 +49,7 @@ pub const ARG_TERRAIN_LOD_DISTANCE: &str = "--terrain-lod-distance";
 pub const ARG_TERRAIN_LOD_INDEXED: &str = "--terrain-lod-indexed";
 pub const ARG_TERRAIN_LOD_TREE_BATCHING: &str = "--terrain-lod-tree-batching";
 pub const ARG_TERRAIN_LOD_PREPARED_VERTICES: &str = "--terrain-lod-prepared-vertices";
+pub const ARG_TERRAIN_LOD_TOPOLOGY: &str = "--terrain-lod-topology";
 pub const ARG_FOG_MODE: &str = "--fog-mode";
 pub const ARG_SCREENSHOT_EYE: &str = "--screenshot-eye";
 pub const ARG_SCREENSHOT_TARGET: &str = "--screenshot-target";
@@ -90,6 +91,7 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_TERRAIN_LOD_INDEXED,
     ARG_TERRAIN_LOD_TREE_BATCHING,
     ARG_TERRAIN_LOD_PREPARED_VERTICES,
+    ARG_TERRAIN_LOD_TOPOLOGY,
     ARG_FOG_MODE,
     ARG_SCREENSHOT_EYE,
     ARG_SCREENSHOT_TARGET,
@@ -126,6 +128,7 @@ pub const QUERY_TERRAIN_LOD_DISTANCE: &str = "terrainLodDistance";
 pub const QUERY_TERRAIN_LOD_INDEXED: &str = "terrainLodIndexed";
 pub const QUERY_TERRAIN_LOD_TREE_BATCHING: &str = "terrainLodTreeBatching";
 pub const QUERY_TERRAIN_LOD_PREPARED_VERTICES: &str = "terrainLodPreparedVertices";
+pub const QUERY_TERRAIN_LOD_TOPOLOGY: &str = "terrainLodTopology";
 pub const QUERY_FOG_MODE: &str = "fogMode";
 pub const QUERY_SCREENSHOT_EYE: &str = "screenshotEye";
 pub const QUERY_SCREENSHOT_TARGET: &str = "screenshotTarget";
@@ -162,6 +165,7 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_TERRAIN_LOD_INDEXED,
     QUERY_TERRAIN_LOD_TREE_BATCHING,
     QUERY_TERRAIN_LOD_PREPARED_VERTICES,
+    QUERY_TERRAIN_LOD_TOPOLOGY,
     QUERY_FOG_MODE,
     QUERY_SCREENSHOT_EYE,
     QUERY_SCREENSHOT_TARGET,
@@ -192,6 +196,93 @@ impl TerrainPresentationMode {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TerrainLodTopologyCurve {
+    #[default]
+    Quality,
+    Balanced,
+    Performance,
+    Explicit {
+        level_count: u8,
+        strides: [u8; MAX_TERRAIN_LOD_LEVELS as usize],
+    },
+}
+
+impl TerrainLodTopologyCurve {
+    pub fn validated_for_levels(self, level_count: u32) -> Result<Self> {
+        let strides = self.level_strides(level_count)?;
+        let mut previous = 1;
+        for (level, stride) in strides.iter().copied().enumerate() {
+            if !matches!(stride, 1 | 2 | 4) {
+                bail!(
+                    "terrain LOD topology level {level} stride must be 1, 2, or 4, got \
+                     {stride}"
+                );
+            }
+            if stride < previous {
+                bail!(
+                    "terrain LOD topology must be nondecreasing toward outer levels; \
+                     level {level} stride {stride} follows {previous}"
+                );
+            }
+            previous = stride;
+        }
+        Ok(self)
+    }
+
+    pub fn level_strides(self, level_count: u32) -> Result<Vec<u32>> {
+        let level_count = usize::try_from(level_count)
+            .context("terrain LOD topology level count exceeds host size")?;
+        if level_count == 0 || level_count > MAX_TERRAIN_LOD_LEVELS as usize {
+            bail!(
+                "terrain LOD topology level count must be between 1 and \
+                 {MAX_TERRAIN_LOD_LEVELS}, got {level_count}"
+            );
+        }
+        let preset = match self {
+            Self::Quality => [1_u8; MAX_TERRAIN_LOD_LEVELS as usize],
+            Self::Balanced => [1, 1, 1, 2, 2, 2, 2, 4, 4, 4, 4],
+            Self::Performance => [1, 1, 2, 2, 2, 4, 4, 4, 4, 4, 4],
+            Self::Explicit {
+                level_count: explicit_level_count,
+                strides,
+            } => {
+                if usize::from(explicit_level_count) != level_count {
+                    bail!(
+                        "explicit terrain LOD topology has {} strides but level count is \
+                         {level_count}",
+                        explicit_level_count
+                    );
+                }
+                strides
+            }
+        };
+        Ok(preset[..level_count]
+            .iter()
+            .copied()
+            .map(u32::from)
+            .collect())
+    }
+
+    pub fn label(self, level_count: u32) -> String {
+        match self {
+            Self::Quality => "quality".to_owned(),
+            Self::Balanced => "balanced".to_owned(),
+            Self::Performance => "performance".to_owned(),
+            Self::Explicit { .. } => self
+                .level_strides(level_count)
+                .map(|strides| {
+                    strides
+                        .into_iter()
+                        .map(|stride| stride.to_string())
+                        .collect::<Vec<_>>()
+                        .join(",")
+                })
+                .unwrap_or_else(|_| "invalid-explicit".to_owned()),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainLodSettings {
     pub level_count: u32,
@@ -205,6 +296,9 @@ pub struct TerrainLodSettings {
     pub tree_batching: bool,
     /// Selects the indexed horizon's GPU-resident prepared height/light stream.
     pub prepared_vertices: bool,
+    /// Selects whole-level horizon render-cell density independently of
+    /// sampled terrain residency.
+    pub topology: TerrainLodTopologyCurve,
 }
 
 impl Default for TerrainLodSettings {
@@ -218,6 +312,7 @@ impl Default for TerrainLodSettings {
             indexed_geometry: true,
             tree_batching: true,
             prepared_vertices: true,
+            topology: TerrainLodTopologyCurve::Quality,
         }
     }
 }
@@ -255,6 +350,16 @@ impl TerrainLodSettings {
             .is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
         {
             bail!("terrain LOD distance must be a finite positive number or full");
+        }
+        self.topology.validated_for_levels(self.level_count)?;
+        if !self.indexed_geometry
+            && self
+                .topology
+                .level_strides(self.level_count)?
+                .into_iter()
+                .any(|stride| stride != 1)
+        {
+            bail!("coarse terrain LOD topology requires indexed horizon geometry");
         }
         Ok(self)
     }
@@ -662,6 +767,11 @@ impl StartupArgState {
                 self.scene.terrain_lod.prepared_vertices =
                     parse_bool_arg(ARG_TERRAIN_LOD_PREPARED_VERTICES, args.next())?;
             }
+            ARG_TERRAIN_LOD_TOPOLOGY => {
+                self.scene.terrain_lod.topology =
+                    parse_terrain_lod_topology(ARG_TERRAIN_LOD_TOPOLOGY, args.next())?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
             ARG_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
             }
@@ -815,6 +925,11 @@ impl StartupArgState {
             QUERY_TERRAIN_LOD_PREPARED_VERTICES => {
                 self.scene.terrain_lod.prepared_vertices =
                     parse_bool_arg(QUERY_TERRAIN_LOD_PREPARED_VERTICES, value)?;
+            }
+            QUERY_TERRAIN_LOD_TOPOLOGY => {
+                self.scene.terrain_lod.topology =
+                    parse_terrain_lod_topology(QUERY_TERRAIN_LOD_TOPOLOGY, value)?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
             }
             QUERY_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(QUERY_FOG_MODE, value)?);
@@ -983,6 +1098,45 @@ pub fn parse_terrain_lod_distance(flag: &str, value: Option<String>) -> Result<O
         bail!("{flag} requires a finite positive distance or full, got `{value}`");
     }
     Ok(Some(distance))
+}
+
+pub fn parse_terrain_lod_topology(
+    flag: &str,
+    value: Option<String>,
+) -> Result<TerrainLodTopologyCurve> {
+    let value = value.with_context(|| format!("{flag} requires a value"))?;
+    match value.as_str() {
+        "quality" => Ok(TerrainLodTopologyCurve::Quality),
+        "balanced" => Ok(TerrainLodTopologyCurve::Balanced),
+        "performance" => Ok(TerrainLodTopologyCurve::Performance),
+        _ => {
+            let values = value
+                .split(',')
+                .map(|part| {
+                    part.parse::<u8>().with_context(|| {
+                        format!(
+                            "{flag} must be quality, balanced, performance, or a \
+                             comma-separated 1/2/4 curve, got `{value}`"
+                        )
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if values.is_empty() || values.len() > MAX_TERRAIN_LOD_LEVELS as usize {
+                bail!(
+                    "{flag} explicit curve must contain 1 through \
+                     {MAX_TERRAIN_LOD_LEVELS} strides, got {}",
+                    values.len()
+                );
+            }
+            let mut strides = [1_u8; MAX_TERRAIN_LOD_LEVELS as usize];
+            strides[..values.len()].copy_from_slice(&values);
+            let curve = TerrainLodTopologyCurve::Explicit {
+                level_count: values.len() as u8,
+                strides,
+            };
+            curve.validated_for_levels(values.len() as u32)
+        }
+    }
 }
 
 pub fn parse_f32_vec3_arg(flag: &str, value: Option<String>) -> Result<[f32; 3]> {
@@ -1736,6 +1890,8 @@ mod tests {
             "true",
             ARG_TERRAIN_LOD_PREPARED_VERTICES,
             "true",
+            ARG_TERRAIN_LOD_TOPOLOGY,
+            "balanced",
         ]);
         assert_eq!(
             argv.scene.terrain_lod,
@@ -1748,6 +1904,7 @@ mod tests {
                 indexed_geometry: true,
                 tree_batching: true,
                 prepared_vertices: true,
+                topology: TerrainLodTopologyCurve::Balanced,
             }
         );
 
@@ -1761,6 +1918,7 @@ mod tests {
             (QUERY_TERRAIN_LOD_INDEXED, "true"),
             (QUERY_TERRAIN_LOD_TREE_BATCHING, "true"),
             (QUERY_TERRAIN_LOD_PREPARED_VERTICES, "true"),
+            (QUERY_TERRAIN_LOD_TOPOLOGY, "balanced"),
         ] {
             assert!(
                 query
@@ -1807,6 +1965,19 @@ mod tests {
             .validated()
             .is_err()
         );
+        for topology in ["1,4,2", "1,2,8", "1,2"] {
+            let mut state = StartupArgState::default();
+            let mut args = [topology.to_owned()].into_iter();
+            assert!(
+                state
+                    .parse_next_arg(
+                        ARG_TERRAIN_LOD_TOPOLOGY,
+                        &mut args,
+                        RenderDistanceLimits::new(1, 16),
+                    )
+                    .is_err()
+            );
+        }
     }
 
     #[test]

@@ -17,6 +17,7 @@ mod runtime_exact;
 mod runtime_session;
 mod source;
 mod terrain_vegetation_coordinator;
+mod topology;
 mod tree_ownership;
 mod viewport;
 mod viewport_renderer;
@@ -88,6 +89,10 @@ pub use terrain_vegetation_coordinator::{
     TerrainVegetationExecutorJob, TerrainVegetationExecutorKind, TerrainVegetationJobIdentity,
     TerrainVegetationSlotToken, TerrainVegetationSubmitError,
 };
+pub use topology::{
+    TERRAIN_HORIZON_MAX_TOPOLOGY_LEVELS, TERRAIN_HORIZON_RENDER_CELL_STRIDES,
+    TerrainHorizonTopology,
+};
 pub use tree_ownership::{
     McloneTreeOccurrenceId, McloneTreeOwnershipCandidate, mclone_tree_ownership_snapshot,
     mclone_tree_working_bounds,
@@ -100,13 +105,8 @@ pub use viewport::{
     TerrainViewportTileId, plan_terrain_viewport,
 };
 
-/// Largest horizon render stride with a currently proven geometry and normal
-/// transition contract.
-///
-/// A larger stride changes the mesh topology, fine/coarse edge interpolation,
-/// and required normal halo. It must not be treated as a presentation-only
-/// performance dial.
-pub const TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE: u32 = 1;
+/// Largest retained horizon render stride in the proven topology ladder.
+pub const TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE: u32 = 4;
 pub use viewport_renderer::{
     TERRAIN_PREVIEW_MATERIAL_UV_COUNT, TerrainHorizonFrameStats, TerrainHorizonRenderTarget,
     TerrainHorizonRenderer, TerrainHorizonVegetationServiceStats, TerrainPreviewMaterialAtlas,

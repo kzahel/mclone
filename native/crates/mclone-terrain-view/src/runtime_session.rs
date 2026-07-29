@@ -155,7 +155,7 @@ impl TerrainRuntimeSession {
                 height: config.height,
                 source,
                 clipmap: config.clipmap,
-                render_cell_stride: 1,
+                topology: crate::TerrainHorizonTopology::uniform(config.clipmap.level_count, 1)?,
                 indexed_geometry: true,
                 tree_batching: true,
                 prepared_vertices: true,

@@ -1,14 +1,12 @@
 use crate::{
-    BoundedRepresentationOwnershipSnapshot, McloneTreeOccurrenceId,
-    TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE, TerrainClipmap, TerrainClipmapConfig,
-    TerrainExactCoverageMode, TerrainHorizonFrameStats, TerrainHorizonPresentation,
-    TerrainHorizonRenderTarget, TerrainHorizonRenderer, TerrainPreparedExactFrame,
-    TerrainPreviewMaterialAtlas, TerrainVegetationExecutor, TerrainViewSourceIdentity,
+    BoundedRepresentationOwnershipSnapshot, McloneTreeOccurrenceId, TerrainClipmap,
+    TerrainClipmapConfig, TerrainExactCoverageMode, TerrainHorizonFrameStats,
+    TerrainHorizonPresentation, TerrainHorizonRenderTarget, TerrainHorizonRenderer,
+    TerrainHorizonTopology, TerrainPreparedExactFrame, TerrainPreviewMaterialAtlas,
+    TerrainVegetationExecutor, TerrainViewSourceIdentity,
 };
 use mclone_render_color::{RenderColorProfile, RenderTargetColorTransform};
-use mclone_worldgen::terrain_preview::{
-    TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS, TerrainPreviewContentStage, TerrainPreviewProfile,
-};
+use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TerrainViewEngineConfig {
@@ -16,11 +14,8 @@ pub struct TerrainViewEngineConfig {
     pub height: u32,
     pub source: TerrainViewSourceIdentity,
     pub clipmap: TerrainClipmapConfig,
-    /// Number of computed sample cells covered by one rendered mesh cell.
-    ///
-    /// This changes presentation density only; residency, source identity,
-    /// exact coverage, and bounded feature ownership remain unchanged.
-    pub render_cell_stride: u32,
+    /// Whole-level render density independently of sampled terrain residency.
+    pub topology: TerrainHorizonTopology,
     /// Selects shared indexed-grid horizon submission.
     pub indexed_geometry: bool,
     /// Selects visible proxy-tree stream batching.
@@ -42,23 +37,15 @@ impl TerrainViewEngineConfig {
             );
         }
         self.clipmap = TerrainClipmap::new(self.clipmap)?.config();
-        if self.render_cell_stride == 0
-            || !self.render_cell_stride.is_power_of_two()
-            || TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS % self.render_cell_stride != 0
-        {
+        if self.topology.level_count() != self.clipmap.level_count {
             return Err(format!(
-                "terrain render cell stride {} must be a nonzero power-of-two \
-                 divisor of {}",
-                self.render_cell_stride, TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS,
+                "terrain topology has {} levels but clipmap has {}",
+                self.topology.level_count(),
+                self.clipmap.level_count,
             ));
         }
-        if self.render_cell_stride > TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE {
-            return Err(format!(
-                "terrain render cell stride {} exceeds the proven geometry/normal \
-                 transition contract {}; add stride-aware stitching and halo \
-                 evidence before enabling it",
-                self.render_cell_stride, TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE,
-            ));
+        if !self.indexed_geometry && self.topology.level_strides().any(|stride| stride != 1) {
+            return Err("coarse terrain topology requires indexed horizon geometry".to_owned());
         }
         if self.prepared_vertices && !self.indexed_geometry {
             return Err("terrain prepared vertices require indexed horizon geometry".to_owned());
@@ -99,7 +86,7 @@ impl TerrainViewEngine {
             );
         }
         let target_color_transform = config.color_profile.target_color_transform(color_format);
-        let renderer = TerrainHorizonRenderer::new_with_target_color_transform_and_cell_stride(
+        let renderer = TerrainHorizonRenderer::new_with_target_color_transform_and_topology(
             device,
             queue,
             color_format,
@@ -107,7 +94,7 @@ impl TerrainViewEngine {
             config.height,
             material_atlas,
             config.clipmap,
-            config.render_cell_stride,
+            config.topology,
             config.indexed_geometry,
             config.tree_batching,
             config.prepared_vertices,
@@ -147,6 +134,19 @@ impl TerrainViewEngine {
 
     pub const fn color_format(&self) -> wgpu::TextureFormat {
         self.color_format
+    }
+
+    pub const fn topology(&self) -> TerrainHorizonTopology {
+        self.renderer.topology()
+    }
+
+    pub fn set_topology(&mut self, topology: TerrainHorizonTopology) -> Result<bool, String> {
+        let changed = self.renderer.set_topology(topology)?;
+        if changed {
+            self.config.topology = topology;
+            self.last_stats = None;
+        }
+        Ok(changed)
     }
 
     pub const fn target_color_transform(&self) -> RenderTargetColorTransform {
@@ -372,7 +372,11 @@ mod tests {
             height: 0,
             source: hidden,
             clipmap: TerrainClipmapConfig::default(),
-            render_cell_stride: 1,
+            topology: TerrainHorizonTopology::uniform(
+                TerrainClipmapConfig::default().level_count,
+                1,
+            )
+            .unwrap(),
             indexed_geometry: false,
             tree_batching: false,
             prepared_vertices: false,
@@ -385,28 +389,30 @@ mod tests {
     }
 
     #[test]
-    fn engine_config_rejects_unproven_render_cell_strides() {
-        let config_for_stride = |render_cell_stride| TerrainViewEngineConfig {
+    fn engine_config_requires_indexing_for_coarse_topology() {
+        let config_for_topology = |topology| TerrainViewEngineConfig {
             width: 1,
             height: 1,
             source: source(12_345, 1),
             clipmap: TerrainClipmapConfig::default(),
-            render_cell_stride,
+            topology,
             indexed_geometry: false,
             tree_batching: false,
             prepared_vertices: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
         };
-        assert!(config_for_stride(1).validated().is_ok());
-        for stride in [0, 2, 3, 4, 8, 16, 32, 64, 128] {
-            assert!(config_for_stride(stride).validated().is_err());
-        }
+        let levels = TerrainClipmapConfig::default().level_count;
         assert!(
-            config_for_stride(8)
+            config_for_topology(TerrainHorizonTopology::uniform(levels, 1).unwrap())
                 .validated()
-                .unwrap_err()
-                .contains("proven geometry/normal transition contract")
+                .is_ok()
+        );
+        assert_eq!(
+            config_for_topology(TerrainHorizonTopology::uniform(levels, 2).unwrap())
+                .validated()
+                .unwrap_err(),
+            "coarse terrain topology requires indexed horizon geometry"
         );
     }
 
@@ -417,7 +423,11 @@ mod tests {
             height: 1,
             source: source(12_345, 1),
             clipmap: TerrainClipmapConfig::default(),
-            render_cell_stride: 1,
+            topology: TerrainHorizonTopology::uniform(
+                TerrainClipmapConfig::default().level_count,
+                1,
+            )
+            .unwrap(),
             indexed_geometry: false,
             tree_batching: false,
             prepared_vertices: true,

@@ -223,13 +223,14 @@ fn selected_grid_height(
 
 // A fine clipmap level owns the exact rectangular hole cut out of its parent.
 // Along that rectangle the parent surface is linear between every other fine
-// sample. Weld odd fine-edge vertices to that same interpolation so the two
+// sample. A parent may now render every 1, 2, or 4 of its samples. Weld every
+// intermediate fine-edge vertex to the parent render segment so the two
 // independently drawn heightfields share one geometric boundary.
 fn terrain_horizon_geometry_height(
     sample_x: i32,
     sample_z: i32,
     cells: i32,
-    cell_stride: i32,
+    parent_render_cell_stride: i32,
     instance_index: u32,
 ) -> f32 {
     let original_height = selected_grid_height(sample_x, sample_z, instance_index);
@@ -240,42 +241,50 @@ fn terrain_horizon_geometry_height(
     let west_or_east = (
         ((flags & TERRAIN_HORIZON_NORMAL_EDGE_WEST) != 0u && sample_x == 0)
         || ((flags & TERRAIN_HORIZON_NORMAL_EDGE_EAST) != 0u && sample_x == cells)
-    );
+    ) && sample_z >= 0 && sample_z <= cells;
     let north_or_south = (
         ((flags & TERRAIN_HORIZON_NORMAL_EDGE_NORTH) != 0u && sample_z == 0)
         || ((flags & TERRAIN_HORIZON_NORMAL_EDGE_SOUTH) != 0u && sample_z == cells)
-    );
-    let rendered_x = sample_x / cell_stride;
-    let rendered_z = sample_z / cell_stride;
-    if west_or_east && (rendered_z & 1) != 0 {
-        return 0.5 * (
-            selected_grid_height(
-                sample_x,
-                sample_z - cell_stride,
-                instance_index,
-            )
-            + selected_grid_height(
-                sample_x,
-                sample_z + cell_stride,
-                instance_index,
-            )
-        );
+    ) && sample_x >= 0 && sample_x <= cells;
+    let parent_step = max(2 * parent_render_cell_stride, 2);
+    if west_or_east {
+        let remainder = sample_z % parent_step;
+        if remainder != 0 {
+            let lower = sample_z - remainder;
+            let upper = lower + parent_step;
+            let mix_weight = f32(remainder) / f32(parent_step);
+            return mix(
+                selected_grid_height(sample_x, lower, instance_index),
+                selected_grid_height(sample_x, upper, instance_index),
+                mix_weight,
+            );
+        }
     }
-    if north_or_south && (rendered_x & 1) != 0 {
-        return 0.5 * (
-            selected_grid_height(
-                sample_x - cell_stride,
-                sample_z,
-                instance_index,
-            )
-            + selected_grid_height(
-                sample_x + cell_stride,
-                sample_z,
-                instance_index,
-            )
-        );
+    if north_or_south {
+        let remainder = sample_x % parent_step;
+        if remainder != 0 {
+            let lower = sample_x - remainder;
+            let upper = lower + parent_step;
+            let mix_weight = f32(remainder) / f32(parent_step);
+            return mix(
+                selected_grid_height(lower, sample_z, instance_index),
+                selected_grid_height(upper, sample_z, instance_index),
+                mix_weight,
+            );
+        }
     }
     return original_height;
+}
+
+fn terrain_horizon_parent_render_cell_stride() -> u32 {
+    return max(params.multiview_options.z, 1u);
+}
+
+fn terrain_horizon_dense_normal_cell_stride() -> u32 {
+    // All topology modes retain the same 65x65 prepared stream and two-sample
+    // normal halo. Preserve its dense normal/light footprint while indices
+    // independently select fewer vertices.
+    return 1u;
 }
 
 fn terrain_horizon_coarse_footprint_weight(
@@ -643,14 +652,15 @@ fn terrain_height_light(
     instance_index: u32,
 ) -> vec2<f32> {
     let cells = u32(params.origin_spacing_cells.w);
-    let cell_stride = max(terrain_render_cell_stride, 1u);
+    let cell_stride = terrain_horizon_dense_normal_cell_stride();
+    let parent_render_cell_stride = terrain_horizon_parent_render_cell_stride();
     let logical_x = i32(sample_x);
     let logical_z = i32(sample_z);
     let stitched_height = terrain_horizon_geometry_height(
         logical_x,
         logical_z,
         i32(cells),
-        i32(cell_stride),
+        i32(parent_render_cell_stride),
         instance_index,
     );
     let radius = sample_halo_radius();
@@ -664,28 +674,28 @@ fn terrain_height_light(
         left_x,
         logical_z,
         cells_i,
-        cell_stride_i,
+        i32(parent_render_cell_stride),
         instance_index,
     );
     let right = terrain_horizon_geometry_height(
         right_x,
         logical_z,
         cells_i,
-        cell_stride_i,
+        i32(parent_render_cell_stride),
         instance_index,
     );
     let north = terrain_horizon_geometry_height(
         logical_x,
         north_z,
         cells_i,
-        cell_stride_i,
+        i32(parent_render_cell_stride),
         instance_index,
     );
     let south = terrain_horizon_geometry_height(
         logical_x,
         south_z,
         cells_i,
-        cell_stride_i,
+        i32(parent_render_cell_stride),
         instance_index,
     );
     let sample_spacing = max(f32(params.origin_spacing_cells.z), 1.0);
@@ -709,28 +719,28 @@ fn terrain_height_light(
             wide_left_x,
             logical_z,
             cells_i,
-            cell_stride_i,
+            i32(parent_render_cell_stride),
             instance_index,
         );
         let wide_right = terrain_horizon_geometry_height(
             wide_right_x,
             logical_z,
             cells_i,
-            cell_stride_i,
+            i32(parent_render_cell_stride),
             instance_index,
         );
         let wide_north = terrain_horizon_geometry_height(
             logical_x,
             wide_north_z,
             cells_i,
-            cell_stride_i,
+            i32(parent_render_cell_stride),
             instance_index,
         );
         let wide_south = terrain_horizon_geometry_height(
             logical_x,
             wide_south_z,
             cells_i,
-            cell_stride_i,
+            i32(parent_render_cell_stride),
             instance_index,
         );
         let wide_slope_x = (wide_right - wide_left)
@@ -879,11 +889,10 @@ fn terrain_indexed_vertex(
     view_index: u32,
 ) -> VertexOutput {
     let cells = u32(params.origin_spacing_cells.w);
-    let cell_stride = max(terrain_render_cell_stride, 1u);
-    let vertices_per_axis = cells / cell_stride + 1u;
+    let vertices_per_axis = cells + 1u;
     return terrain_sample_vertex(
-        (vertex_index % vertices_per_axis) * cell_stride,
-        (vertex_index / vertices_per_axis) * cell_stride,
+        vertex_index % vertices_per_axis,
+        vertex_index / vertices_per_axis,
         instance_index,
         view_index,
     );
@@ -895,10 +904,9 @@ fn terrain_prepared_vertex(
     view_index: u32,
 ) -> VertexOutput {
     let cells = u32(params.origin_spacing_cells.w);
-    let cell_stride = max(terrain_render_cell_stride, 1u);
-    let vertices_per_axis = cells / cell_stride + 1u;
-    let sample_x = (vertex_index % vertices_per_axis) * cell_stride;
-    let sample_z = (vertex_index / vertices_per_axis) * cell_stride;
+    let vertices_per_axis = cells + 1u;
+    let sample_x = vertex_index % vertices_per_axis;
+    let sample_z = vertex_index / vertices_per_axis;
     let prepared = prepared_vertices[vertex_index].height_light;
     return terrain_sample_vertex_with_height_light(
         sample_x,
@@ -913,13 +921,12 @@ fn terrain_prepared_vertex(
 @compute @workgroup_size(8, 8, 1)
 fn prepare_horizon_vertices(@builtin(global_invocation_id) id: vec3<u32>) {
     let cells = u32(params.origin_spacing_cells.w);
-    let cell_stride = max(terrain_render_cell_stride, 1u);
-    let vertices_per_axis = cells / cell_stride + 1u;
+    let vertices_per_axis = cells + 1u;
     if id.x >= vertices_per_axis || id.y >= vertices_per_axis {
         return;
     }
-    let sample_x = id.x * cell_stride;
-    let sample_z = id.y * cell_stride;
+    let sample_x = id.x;
+    let sample_z = id.y;
     let height_light = terrain_height_light(sample_x, sample_z, 0u);
     let index = id.y * vertices_per_axis + id.x;
     prepared_vertex_output[index].height_light = vec4<f32>(

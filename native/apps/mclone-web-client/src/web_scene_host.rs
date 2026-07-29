@@ -3249,6 +3249,31 @@ impl WebSceneHost {
                     terrain.drawn_levels as f64,
                 )?;
                 report_set_number(&object, "terrainViewDrawnTiles", terrain.drawn_tiles as f64)?;
+                report_set_number(
+                    &object,
+                    "terrainViewSubmittedTriangles",
+                    terrain.terrain_submitted_triangles as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewStride1Tiles",
+                    terrain.terrain_stride_1_tiles as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewStride2Tiles",
+                    terrain.terrain_stride_2_tiles as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewStride4Tiles",
+                    terrain.terrain_stride_4_tiles as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewIndexBufferBytes",
+                    terrain.terrain_index_buffer_bytes as f64,
+                )?;
                 report_set_bool(&object, "terrainViewTargetReady", terrain.target_ready)?;
                 report_set_number(
                     &object,

@@ -1487,7 +1487,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} terrain_lod_topology={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1511,6 +1511,11 @@ mod android {
             scene_options.startup.terrain_lod.indexed_geometry,
             scene_options.startup.terrain_lod.tree_batching,
             scene_options.startup.terrain_lod.prepared_vertices,
+            scene_options
+                .startup
+                .terrain_lod
+                .topology
+                .label(scene_options.startup.terrain_lod.level_count),
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
@@ -5474,13 +5479,18 @@ mod android {
                 latest_horizon.vegetation_job_failures
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=start active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_logical_vertices={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=start active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
                 self.start_terrain_view.is_some(),
                 start_horizon.indexed_geometry,
                 start_horizon.fixed_resident_bytes,
                 start_horizon.vertex_count,
                 start_horizon.terrain_submitted_indices,
+                start_horizon.terrain_submitted_triangles,
                 start_horizon.terrain_logical_vertices,
+                start_horizon.terrain_stride_1_tiles,
+                start_horizon.terrain_stride_2_tiles,
+                start_horizon.terrain_stride_4_tiles,
+                start_horizon.terrain_index_buffer_bytes,
                 start_horizon.terrain_draw_calls,
                 start_horizon.tree_draw_calls,
                 start_horizon.tree_uniform_writes,
@@ -5501,13 +5511,18 @@ mod android {
                 start_horizon.prepared_vertex_fixed_bytes,
             );
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_logical_vertices={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_submitted_triangles={} terrain_logical_vertices={} terrain_stride_1_tiles={} terrain_stride_2_tiles={} terrain_stride_4_tiles={} terrain_index_buffer_bytes={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
                 self.latest_terrain_view.is_some(),
                 latest_horizon.indexed_geometry,
                 latest_horizon.fixed_resident_bytes,
                 latest_horizon.vertex_count,
                 latest_horizon.terrain_submitted_indices,
+                latest_horizon.terrain_submitted_triangles,
                 latest_horizon.terrain_logical_vertices,
+                latest_horizon.terrain_stride_1_tiles,
+                latest_horizon.terrain_stride_2_tiles,
+                latest_horizon.terrain_stride_4_tiles,
+                latest_horizon.terrain_index_buffer_bytes,
                 latest_horizon.terrain_draw_calls,
                 latest_horizon.tree_draw_calls,
                 latest_horizon.tree_uniform_writes,
