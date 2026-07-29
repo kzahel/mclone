@@ -58,6 +58,18 @@ pub struct SceneTerrainViewDiagnostics {
     pub far_culled_tiles: u32,
     pub drawn_tree_tiles: u32,
     pub drawn_tree_instances: u32,
+    pub indexed_geometry: bool,
+    pub terrain_draw_calls: u32,
+    pub tree_draw_calls: u32,
+    pub tree_uniform_writes: u32,
+    pub tree_bind_group_changes: u32,
+    pub tree_vertex_buffer_changes: u32,
+    pub tree_batching: bool,
+    pub tree_batch_upload_bytes: u64,
+    pub tree_batch_rebuilds: u32,
+    pub tree_batch_resident_bytes: u64,
+    pub terrain_submitted_indices: u32,
+    pub terrain_logical_vertices: u32,
     pub target_ready: bool,
     pub tree_instance_count: u32,
     pub pending_vegetation_tiles: u32,
@@ -125,6 +137,8 @@ impl SceneTerrainViewState {
                 source,
                 clipmap: scene_terrain_clipmap_config(lod)?,
                 render_cell_stride: scene_terrain_render_cell_stride(),
+                indexed_geometry: lod.indexed_geometry,
+                tree_batching: lod.tree_batching,
                 vegetation_enabled: lod.trees_enabled && vegetation_enabled,
                 color_profile,
             },
@@ -154,6 +168,8 @@ impl SceneTerrainViewState {
                 configured_levels: lod.level_count,
                 finest_sample_spacing: lod.base_sample_spacing,
                 textures_enabled: lod.textures_enabled,
+                indexed_geometry: lod.indexed_geometry,
+                tree_batching: lod.tree_batching,
                 ..Default::default()
             },
         })
@@ -487,6 +503,18 @@ impl SceneTerrainViewState {
         self.diagnostics.far_culled_tiles = stats.far_culled_tiles;
         self.diagnostics.drawn_tree_tiles = stats.drawn_tree_tiles;
         self.diagnostics.drawn_tree_instances = stats.drawn_tree_instances;
+        self.diagnostics.indexed_geometry = stats.indexed_geometry;
+        self.diagnostics.terrain_draw_calls = stats.terrain_draw_calls;
+        self.diagnostics.tree_draw_calls = stats.tree_draw_calls;
+        self.diagnostics.tree_uniform_writes = stats.tree_uniform_writes;
+        self.diagnostics.tree_bind_group_changes = stats.tree_bind_group_changes;
+        self.diagnostics.tree_vertex_buffer_changes = stats.tree_vertex_buffer_changes;
+        self.diagnostics.tree_batching = stats.tree_batching;
+        self.diagnostics.tree_batch_upload_bytes = stats.tree_batch_upload_bytes;
+        self.diagnostics.tree_batch_rebuilds = stats.tree_batch_rebuilds;
+        self.diagnostics.tree_batch_resident_bytes = stats.tree_batch_resident_bytes;
+        self.diagnostics.terrain_submitted_indices = stats.terrain_submitted_indices;
+        self.diagnostics.terrain_logical_vertices = stats.terrain_logical_vertices;
         self.diagnostics.target_ready = stats.target_ready;
         self.diagnostics.tree_instance_count = stats.tree_instance_count;
         self.diagnostics.pending_vegetation_tiles = stats.pending_vegetation_tiles;

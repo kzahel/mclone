@@ -1481,7 +1481,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1502,6 +1502,8 @@ mod android {
             scene_options.startup.terrain_lod.trees_enabled,
             scene_options.startup.terrain_lod.textures_enabled,
             scene_options.startup.terrain_lod.distance_label(),
+            scene_options.startup.terrain_lod.indexed_geometry,
+            scene_options.startup.terrain_lod.tree_batching,
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
@@ -5369,6 +5371,44 @@ mod android {
                 latest_horizon.vegetation_completed_jobs,
                 latest_horizon.vegetation_transport_failures,
                 latest_horizon.vegetation_job_failures
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=start active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_logical_vertices={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                self.start_terrain_view.is_some(),
+                start_horizon.indexed_geometry,
+                start_horizon.fixed_resident_bytes,
+                start_horizon.vertex_count,
+                start_horizon.terrain_submitted_indices,
+                start_horizon.terrain_logical_vertices,
+                start_horizon.terrain_draw_calls,
+                start_horizon.tree_draw_calls,
+                start_horizon.tree_uniform_writes,
+                start_horizon.tree_bind_group_changes,
+                start_horizon.tree_vertex_buffer_changes,
+                start_horizon.tree_batching,
+                start_horizon.tree_batch_upload_bytes,
+                start_horizon.tree_batch_rebuilds,
+                start_horizon.tree_batch_resident_bytes,
+                start_horizon.tree_proxy_vertex_count,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_logical_vertices={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
+                self.latest_terrain_view.is_some(),
+                latest_horizon.indexed_geometry,
+                latest_horizon.fixed_resident_bytes,
+                latest_horizon.vertex_count,
+                latest_horizon.terrain_submitted_indices,
+                latest_horizon.terrain_logical_vertices,
+                latest_horizon.terrain_draw_calls,
+                latest_horizon.tree_draw_calls,
+                latest_horizon.tree_uniform_writes,
+                latest_horizon.tree_bind_group_changes,
+                latest_horizon.tree_vertex_buffer_changes,
+                latest_horizon.tree_batching,
+                latest_horizon.tree_batch_upload_bytes,
+                latest_horizon.tree_batch_rebuilds,
+                latest_horizon.tree_batch_resident_bytes,
+                latest_horizon.tree_proxy_vertex_count,
             );
             let latest_persistence = latest_upload.persistence_queue_metrics;
             let max_persistence = self.max_upload.persistence_queue_metrics;

@@ -46,6 +46,8 @@ pub const ARG_TERRAIN_LOD_BASE_SPACING: &str = "--terrain-lod-base-spacing";
 pub const ARG_TERRAIN_LOD_TREES: &str = "--terrain-lod-trees";
 pub const ARG_TERRAIN_LOD_TEXTURES: &str = "--terrain-lod-textures";
 pub const ARG_TERRAIN_LOD_DISTANCE: &str = "--terrain-lod-distance";
+pub const ARG_TERRAIN_LOD_INDEXED: &str = "--terrain-lod-indexed";
+pub const ARG_TERRAIN_LOD_TREE_BATCHING: &str = "--terrain-lod-tree-batching";
 pub const ARG_FOG_MODE: &str = "--fog-mode";
 pub const ARG_SCREENSHOT_EYE: &str = "--screenshot-eye";
 pub const ARG_SCREENSHOT_TARGET: &str = "--screenshot-target";
@@ -84,6 +86,8 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_TERRAIN_LOD_TREES,
     ARG_TERRAIN_LOD_TEXTURES,
     ARG_TERRAIN_LOD_DISTANCE,
+    ARG_TERRAIN_LOD_INDEXED,
+    ARG_TERRAIN_LOD_TREE_BATCHING,
     ARG_FOG_MODE,
     ARG_SCREENSHOT_EYE,
     ARG_SCREENSHOT_TARGET,
@@ -117,6 +121,8 @@ pub const QUERY_TERRAIN_LOD_BASE_SPACING: &str = "terrainLodBaseSpacing";
 pub const QUERY_TERRAIN_LOD_TREES: &str = "terrainLodTrees";
 pub const QUERY_TERRAIN_LOD_TEXTURES: &str = "terrainLodTextures";
 pub const QUERY_TERRAIN_LOD_DISTANCE: &str = "terrainLodDistance";
+pub const QUERY_TERRAIN_LOD_INDEXED: &str = "terrainLodIndexed";
+pub const QUERY_TERRAIN_LOD_TREE_BATCHING: &str = "terrainLodTreeBatching";
 pub const QUERY_FOG_MODE: &str = "fogMode";
 pub const QUERY_SCREENSHOT_EYE: &str = "screenshotEye";
 pub const QUERY_SCREENSHOT_TARGET: &str = "screenshotTarget";
@@ -150,6 +156,8 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_TERRAIN_LOD_TREES,
     QUERY_TERRAIN_LOD_TEXTURES,
     QUERY_TERRAIN_LOD_DISTANCE,
+    QUERY_TERRAIN_LOD_INDEXED,
+    QUERY_TERRAIN_LOD_TREE_BATCHING,
     QUERY_FOG_MODE,
     QUERY_SCREENSHOT_EYE,
     QUERY_SCREENSHOT_TARGET,
@@ -187,6 +195,10 @@ pub struct TerrainLodSettings {
     pub trees_enabled: bool,
     pub textures_enabled: bool,
     pub max_distance_blocks: Option<f32>,
+    /// Selects the shared indexed-grid horizon diagnostic path.
+    pub indexed_geometry: bool,
+    /// Selects visible proxy-tree stream batching.
+    pub tree_batching: bool,
 }
 
 impl Default for TerrainLodSettings {
@@ -197,6 +209,8 @@ impl Default for TerrainLodSettings {
             trees_enabled: true,
             textures_enabled: true,
             max_distance_blocks: None,
+            indexed_geometry: false,
+            tree_batching: false,
         }
     }
 }
@@ -629,6 +643,14 @@ impl StartupArgState {
                 self.scene.terrain_lod.max_distance_blocks =
                     parse_terrain_lod_distance(ARG_TERRAIN_LOD_DISTANCE, args.next())?;
             }
+            ARG_TERRAIN_LOD_INDEXED => {
+                self.scene.terrain_lod.indexed_geometry =
+                    parse_bool_arg(ARG_TERRAIN_LOD_INDEXED, args.next())?;
+            }
+            ARG_TERRAIN_LOD_TREE_BATCHING => {
+                self.scene.terrain_lod.tree_batching =
+                    parse_bool_arg(ARG_TERRAIN_LOD_TREE_BATCHING, args.next())?;
+            }
             ARG_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
             }
@@ -770,6 +792,14 @@ impl StartupArgState {
             QUERY_TERRAIN_LOD_DISTANCE => {
                 self.scene.terrain_lod.max_distance_blocks =
                     parse_terrain_lod_distance(QUERY_TERRAIN_LOD_DISTANCE, value)?;
+            }
+            QUERY_TERRAIN_LOD_INDEXED => {
+                self.scene.terrain_lod.indexed_geometry =
+                    parse_bool_arg(QUERY_TERRAIN_LOD_INDEXED, value)?;
+            }
+            QUERY_TERRAIN_LOD_TREE_BATCHING => {
+                self.scene.terrain_lod.tree_batching =
+                    parse_bool_arg(QUERY_TERRAIN_LOD_TREE_BATCHING, value)?;
             }
             QUERY_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(QUERY_FOG_MODE, value)?);
@@ -1685,6 +1715,10 @@ mod tests {
             "false",
             ARG_TERRAIN_LOD_DISTANCE,
             "32768",
+            ARG_TERRAIN_LOD_INDEXED,
+            "true",
+            ARG_TERRAIN_LOD_TREE_BATCHING,
+            "true",
         ]);
         assert_eq!(
             argv.scene.terrain_lod,
@@ -1694,6 +1728,8 @@ mod tests {
                 trees_enabled: false,
                 textures_enabled: false,
                 max_distance_blocks: Some(32_768.0),
+                indexed_geometry: true,
+                tree_batching: true,
             }
         );
 
@@ -1704,6 +1740,8 @@ mod tests {
             (QUERY_TERRAIN_LOD_TREES, "false"),
             (QUERY_TERRAIN_LOD_TEXTURES, "false"),
             (QUERY_TERRAIN_LOD_DISTANCE, "32768"),
+            (QUERY_TERRAIN_LOD_INDEXED, "true"),
+            (QUERY_TERRAIN_LOD_TREE_BATCHING, "true"),
         ] {
             assert!(
                 query

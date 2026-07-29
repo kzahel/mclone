@@ -173,7 +173,13 @@ fn tree_vertex(
         ),
         1.0,
     );
-    if (params.multiview_options.x & (1u << view_index)) == 0u {
+    let instance_view_mask = u32(round(input.panel_rank.z));
+    let view_mask = select(
+        params.multiview_options.x,
+        instance_view_mask,
+        instance_view_mask != 0u,
+    );
+    if (view_mask & (1u << view_index)) == 0u {
         clip_position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     }
 

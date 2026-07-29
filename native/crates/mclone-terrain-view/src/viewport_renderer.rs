@@ -79,6 +79,42 @@ const TERRAIN_HORIZON_NORMAL_EDGE_EAST: u32 = 1 << 28;
 const TERRAIN_HORIZON_NORMAL_EDGE_NORTH: u32 = 1 << 29;
 const TERRAIN_HORIZON_NORMAL_EDGE_SOUTH: u32 = 1 << 30;
 
+fn terrain_horizon_grid_indices(render_cell_stride: u32) -> Result<Vec<u16>, String> {
+    let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
+        .checked_div(render_cell_stride)
+        .filter(|_| render_cell_stride != 0)
+        .ok_or("terrain horizon render-cell stride must be nonzero")?;
+    let vertices_per_axis = render_cells
+        .checked_add(1)
+        .ok_or("terrain horizon grid axis overflow")?;
+    let logical_vertices = vertices_per_axis
+        .checked_mul(vertices_per_axis)
+        .ok_or("terrain horizon logical vertex count overflow")?;
+    u16::try_from(logical_vertices.saturating_sub(1))
+        .map_err(|_| "terrain horizon indexed grid exceeds u16 addressability")?;
+    let mut indices = Vec::with_capacity(
+        usize::try_from(render_cells.saturating_mul(render_cells).saturating_mul(6))
+            .map_err(|_| "terrain horizon index capacity exceeds host addressability")?,
+    );
+    for cell_z in 0..render_cells {
+        for cell_x in 0..render_cells {
+            let north_west = cell_z * vertices_per_axis + cell_x;
+            let south_west = north_west + vertices_per_axis;
+            let north_east = north_west + 1;
+            let south_east = south_west + 1;
+            for index in [
+                north_west, south_west, north_east, south_west, south_east, north_east,
+            ] {
+                indices.push(
+                    u16::try_from(index)
+                        .map_err(|_| "terrain horizon grid index exceeds u16 addressability")?,
+                );
+            }
+        }
+    }
+    Ok(indices)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TerrainViewportFrameStats {
     pub revision: u64,
@@ -189,6 +225,18 @@ pub struct TerrainHorizonFrameStats {
     pub far_culled_tiles: u32,
     pub drawn_tree_tiles: u32,
     pub drawn_tree_instances: u32,
+    pub indexed_geometry: bool,
+    pub terrain_draw_calls: u32,
+    pub tree_draw_calls: u32,
+    pub tree_uniform_writes: u32,
+    pub tree_bind_group_changes: u32,
+    pub tree_vertex_buffer_changes: u32,
+    pub tree_batching: bool,
+    pub tree_batch_upload_bytes: u64,
+    pub tree_batch_rebuilds: u32,
+    pub tree_batch_resident_bytes: u64,
+    pub terrain_submitted_indices: u32,
+    pub terrain_logical_vertices: u32,
     pub vertex_count: u32,
     pub vegetation_ready_tiles: u32,
     pub pending_vegetation_tiles: u32,
@@ -597,6 +645,7 @@ struct TerrainViewportGpuTile {
     render_bind_group: wgpu::BindGroup,
     tree_render_bind_group: wgpu::BindGroup,
     tree_instance_buffer: Option<wgpu::Buffer>,
+    tree_instance_data: Vec<u8>,
     tree_instance_count: u32,
     tree_suppressed_instance_count: u32,
     tree_instance_bytes: u64,
@@ -769,6 +818,7 @@ impl TerrainViewportGpuTile {
             render_bind_group,
             tree_render_bind_group,
             tree_instance_buffer: None,
+            tree_instance_data: Vec::new(),
             tree_instance_count: 0,
             tree_suppressed_instance_count: 0,
             tree_instance_bytes: 0,
@@ -860,6 +910,7 @@ impl TerrainViewportGpuTile {
         tree_instance_count: u32,
         tree_suppressed_instance_count: u32,
     ) {
+        let tree_instance_bytes = tree_bytes.len() as u64;
         self.tree_instance_buffer = if tree_bytes.is_empty() {
             None
         } else {
@@ -872,14 +923,16 @@ impl TerrainViewportGpuTile {
             queue.write_buffer(&buffer, 0, &tree_bytes);
             Some(buffer)
         };
+        self.tree_instance_data = tree_bytes;
         self.tree_instance_count = tree_instance_count;
         self.tree_suppressed_instance_count = tree_suppressed_instance_count;
-        self.tree_instance_bytes = tree_bytes.len() as u64;
+        self.tree_instance_bytes = tree_instance_bytes;
     }
 
     fn clear_vegetation(&mut self) {
         self.vegetation = None;
         self.tree_instance_buffer = None;
+        self.tree_instance_data.clear();
         self.tree_instance_count = 0;
         self.tree_suppressed_instance_count = 0;
         self.tree_instance_bytes = 0;
@@ -920,6 +973,11 @@ pub struct TerrainViewportRenderer {
     horizon_render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_multiview_render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_render_cell_stride: u32,
+    horizon_indexed_geometry: bool,
+    horizon_index_buffer: Option<wgpu::Buffer>,
+    horizon_index_count: u32,
+    horizon_logical_vertex_count: u32,
+    horizon_index_buffer_bytes: u64,
     tree_pipeline: wgpu::RenderPipeline,
     tree_multiview_pipeline: Option<wgpu::RenderPipeline>,
     clear_color: wgpu::Color,
@@ -1008,6 +1066,7 @@ impl TerrainViewportRenderer {
             target_color_transform,
             TerrainViewportPipelineSet::Viewport,
             1,
+            false,
         )
     }
 
@@ -1021,6 +1080,7 @@ impl TerrainViewportRenderer {
         material_atlas: TerrainPreviewMaterialAtlas<'_>,
         target_color_transform: RenderTargetColorTransform,
         render_cell_stride: u32,
+        indexed_geometry: bool,
     ) -> Result<Self, String> {
         Self::new_with_pipeline_set(
             device,
@@ -1032,6 +1092,7 @@ impl TerrainViewportRenderer {
             target_color_transform,
             TerrainViewportPipelineSet::Horizon,
             render_cell_stride,
+            indexed_geometry,
         )
     }
 
@@ -1046,6 +1107,7 @@ impl TerrainViewportRenderer {
         target_color_transform: RenderTargetColorTransform,
         pipeline_set: TerrainViewportPipelineSet,
         horizon_render_cell_stride: u32,
+        horizon_indexed_geometry: bool,
     ) -> Result<Self, String> {
         let samples_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS + 1;
         let sample_count_per_tile = samples_per_axis
@@ -1063,6 +1125,36 @@ impl TerrainViewportRenderer {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
+        let horizon_indices =
+            if pipeline_set == TerrainViewportPipelineSet::Horizon && horizon_indexed_geometry {
+                Some(terrain_horizon_grid_indices(horizon_render_cell_stride)?)
+            } else {
+                None
+            };
+        let horizon_index_count = horizon_indices.as_ref().map_or(0, |indices| {
+            u32::try_from(indices.len()).unwrap_or(u32::MAX)
+        });
+        let horizon_index_buffer_bytes =
+            u64::from(horizon_index_count).saturating_mul(size_of::<u16>() as u64);
+        let horizon_index_buffer = horizon_indices.map(|indices| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("mclone_terrain_horizon_grid_indices"),
+                size: horizon_index_buffer_bytes,
+                usage: wgpu::BufferUsages::INDEX,
+                mapped_at_creation: true,
+            });
+            {
+                let mut mapped = buffer.slice(..).get_mapped_range_mut();
+                for (target, index) in mapped.chunks_exact_mut(2).zip(indices) {
+                    target.copy_from_slice(&index.to_le_bytes());
+                }
+            }
+            buffer.unmap();
+            buffer
+        });
+        let horizon_render_cells =
+            TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / horizon_render_cell_stride;
+        let horizon_logical_vertex_count = horizon_render_cells.saturating_add(1).pow(2);
         let compute_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mclone_terrain_viewport_compute_layout"),
             entries: &[
@@ -1194,6 +1286,16 @@ impl TerrainViewportRenderer {
                 f64::from(horizon_render_cell_stride),
             ),
         ];
+        let horizon_vertex_entry = if horizon_indexed_geometry {
+            "vertex_horizon_indexed_main"
+        } else {
+            "vertex_main"
+        };
+        let horizon_multiview_vertex_entry = if horizon_indexed_geometry {
+            "vertex_horizon_indexed_multiview_main"
+        } else {
+            "vertex_multiview_main"
+        };
         let compute_pipeline = (pipeline_set == TerrainViewportPipelineSet::Viewport).then(|| {
             device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("mclone_terrain_viewport_compute_pipeline"),
@@ -1263,7 +1365,7 @@ impl TerrainViewportRenderer {
                     layout: Some(&render_pipeline_layout),
                     vertex: wgpu::VertexState {
                         module: &render_shader,
-                        entry_point: Some("vertex_main"),
+                        entry_point: Some(horizon_vertex_entry),
                         buffers: &[],
                         compilation_options: wgpu::PipelineCompilationOptions {
                             constants: &horizon_render_constants,
@@ -1306,7 +1408,7 @@ impl TerrainViewportRenderer {
                 layout: Some(&render_pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: &render_shader,
-                    entry_point: Some("vertex_multiview_main"),
+                    entry_point: Some(horizon_multiview_vertex_entry),
                     buffers: &[],
                     compilation_options: wgpu::PipelineCompilationOptions {
                         constants: &horizon_render_constants,
@@ -1469,6 +1571,11 @@ impl TerrainViewportRenderer {
             horizon_render_pipeline,
             horizon_multiview_render_pipeline,
             horizon_render_cell_stride,
+            horizon_indexed_geometry,
+            horizon_index_buffer,
+            horizon_index_count,
+            horizon_logical_vertex_count,
+            horizon_index_buffer_bytes,
             tree_pipeline,
             tree_multiview_pipeline,
             clear_color: color_transform_wgpu(
@@ -2743,6 +2850,23 @@ impl TerrainViewportRenderer {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct TerrainHorizonTreeBatchGroup {
+    resource_slot: u32,
+    byte_offset: u64,
+    byte_len: u64,
+    instance_count: u32,
+}
+
+#[derive(Default)]
+struct TerrainHorizonTreeBatchCache {
+    instance_buffer: Option<wgpu::Buffer>,
+    instance_capacity: u64,
+    instance_data: Vec<u8>,
+    groups: Vec<TerrainHorizonTreeBatchGroup>,
+    last_used: u64,
+}
+
 pub struct TerrainHorizonRenderer {
     renderer: TerrainViewportRenderer,
     clipmap: TerrainClipmap,
@@ -2763,6 +2887,11 @@ pub struct TerrainHorizonRenderer {
     exact_owned_tree_ids: BTreeSet<McloneTreeOccurrenceId>,
     visible_terrain_slots: Vec<bool>,
     visible_vegetation_slots: Vec<bool>,
+    visible_vegetation_view_masks: Vec<u32>,
+    tree_batching: bool,
+    tree_batch_caches: [TerrainHorizonTreeBatchCache; 2],
+    active_tree_batch_cache: Option<usize>,
+    tree_batch_use_clock: u64,
 }
 
 impl TerrainHorizonRenderer {
@@ -2778,6 +2907,11 @@ impl TerrainHorizonRenderer {
         self.exact_coverage_snapshot = None;
         self.tree_ownership = None;
         self.exact_owned_tree_ids.clear();
+        for cache in &mut self.tree_batch_caches {
+            cache.instance_data.clear();
+            cache.groups.clear();
+        }
+        self.active_tree_batch_cache = None;
     }
 
     pub fn new(
@@ -2824,6 +2958,8 @@ impl TerrainHorizonRenderer {
             material_atlas,
             config,
             1,
+            true,
+            true,
             vegetation_executor,
             target_color_transform,
         )
@@ -2839,6 +2975,8 @@ impl TerrainHorizonRenderer {
         material_atlas: TerrainPreviewMaterialAtlas<'_>,
         config: TerrainClipmapConfig,
         render_cell_stride: u32,
+        indexed_geometry: bool,
+        tree_batching: bool,
         vegetation_executor: Option<Box<dyn TerrainVegetationExecutor>>,
         target_color_transform: RenderTargetColorTransform,
     ) -> Result<Self, String> {
@@ -2869,6 +3007,7 @@ impl TerrainHorizonRenderer {
             material_atlas,
             target_color_transform,
             render_cell_stride,
+            indexed_geometry,
         )?;
         let admission = TerrainHorizonAdmission::new(config.level_count, config.slots_per_level())?;
         let mut slots = Vec::with_capacity(config.allocation_slots() as usize);
@@ -2919,6 +3058,11 @@ impl TerrainHorizonRenderer {
             exact_owned_tree_ids: BTreeSet::new(),
             visible_terrain_slots: vec![false; resource_slot_count],
             visible_vegetation_slots: vec![false; resource_slot_count],
+            visible_vegetation_view_masks: vec![0; resource_slot_count],
+            tree_batching,
+            tree_batch_caches: Default::default(),
+            active_tree_batch_cache: None,
+            tree_batch_use_clock: 0,
         })
     }
 
@@ -3435,6 +3579,8 @@ impl TerrainHorizonRenderer {
         }
         let vegetation_levels = self.admission.vegetation_presentations();
         self.visible_vegetation_slots.fill(false);
+        self.visible_vegetation_view_masks.fill(0);
+        let mut tree_uniform_writes = 0_u32;
         for level in &vegetation_levels {
             if level.snapshot.sample_spacing > TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING {
                 continue;
@@ -3461,7 +3607,87 @@ impl TerrainHorizonRenderer {
                     render_view_overrides,
                     uniform_presentation,
                 );
-                let slot = &self.slots[resource.resource_slot as usize];
+                self.visible_vegetation_view_masks[resource.resource_slot as usize] = view_mask;
+                if !self.tree_batching {
+                    let slot = &self.slots[resource.resource_slot as usize];
+                    queue.write_buffer(
+                        &slot.tree_uniform_buffer,
+                        0,
+                        &terrain_horizon_uniform_bytes(
+                            slot.request,
+                            width,
+                            height,
+                            options,
+                            presentation.camera,
+                            uniform_presentation,
+                            focus_y,
+                            inner_hole,
+                            0,
+                            view_mask,
+                            render_view_overrides,
+                            presentation.fog,
+                            presentation.textures_enabled,
+                        ),
+                    );
+                    tree_uniform_writes = tree_uniform_writes.saturating_add(1);
+                }
+            }
+        }
+        let mut tree_batch_upload_bytes = 0_u64;
+        let mut tree_batch_rebuilds = 0_u32;
+        let mut tree_batch_source_tiles = 0_u32;
+        if self.tree_batching {
+            let mut batch_data = Vec::new();
+            let mut batch_groups = Vec::new();
+            for level in &vegetation_levels {
+                if level.snapshot.sample_spacing > TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING {
+                    continue;
+                }
+                let inner_hole = finer_level_bounds(&vegetation_levels, level.snapshot.level);
+                let byte_offset = batch_data.len() as u64;
+                let mut instance_count = 0_u32;
+                let mut representative_slot = None;
+                for resource in &level.tiles {
+                    let slot_index = resource.resource_slot as usize;
+                    let view_mask = self.visible_vegetation_view_masks[slot_index];
+                    if view_mask == 0 {
+                        continue;
+                    }
+                    let slot = &self.slots[slot_index];
+                    if slot.tree_instance_count == 0 {
+                        continue;
+                    }
+                    let visible_bytes = usize::try_from(slot.tree_instance_count)
+                        .ok()
+                        .and_then(|count| {
+                            count.checked_mul(TERRAIN_PREVIEW_TREE_INSTANCE_BYTES as usize)
+                        })
+                        .ok_or("terrain horizon tree batch byte count overflow")?;
+                    let source = slot.tree_instance_data.get(..visible_bytes).ok_or(
+                        "terrain horizon tree batch source is shorter than its instance count",
+                    )?;
+                    for record in source.chunks_exact(TERRAIN_PREVIEW_TREE_INSTANCE_BYTES as usize)
+                    {
+                        let record_start = batch_data.len();
+                        batch_data.extend_from_slice(record);
+                        batch_data[record_start + 40..record_start + 44]
+                            .copy_from_slice(&(view_mask as f32).to_le_bytes());
+                    }
+                    representative_slot.get_or_insert(resource.resource_slot);
+                    instance_count = instance_count.saturating_add(slot.tree_instance_count);
+                    tree_batch_source_tiles = tree_batch_source_tiles.saturating_add(1);
+                }
+                let Some(resource_slot) = representative_slot else {
+                    continue;
+                };
+                let byte_len = batch_data.len() as u64 - byte_offset;
+                batch_groups.push(TerrainHorizonTreeBatchGroup {
+                    resource_slot,
+                    byte_offset,
+                    byte_len,
+                    instance_count,
+                });
+                let slot = &self.slots[resource_slot as usize];
                 queue.write_buffer(
                     &slot.tree_uniform_buffer,
                     0,
@@ -3475,13 +3701,51 @@ impl TerrainHorizonRenderer {
                         focus_y,
                         inner_hole,
                         0,
-                        view_mask,
+                        if multiview { 0b11 } else { 0b01 },
                         render_view_overrides,
                         presentation.fog,
                         presentation.textures_enabled,
                     ),
                 );
+                tree_uniform_writes = tree_uniform_writes.saturating_add(1);
             }
+            self.tree_batch_use_clock = self.tree_batch_use_clock.saturating_add(1);
+            let cache_index = self
+                .tree_batch_caches
+                .iter()
+                .position(|cache| cache.instance_data == batch_data)
+                .unwrap_or_else(|| {
+                    self.tree_batch_caches
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, cache)| cache.last_used)
+                        .map_or(0, |(index, _)| index)
+                });
+            let cache = &mut self.tree_batch_caches[cache_index];
+            if batch_data != cache.instance_data {
+                let required_bytes = batch_data.len() as u64;
+                if required_bytes > cache.instance_capacity {
+                    let capacity = required_bytes.next_power_of_two();
+                    cache.instance_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("mclone_terrain_horizon_tree_batch_instances"),
+                        size: capacity,
+                        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    }));
+                    cache.instance_capacity = capacity;
+                }
+                if let Some(buffer) = cache.instance_buffer.as_ref()
+                    && !batch_data.is_empty()
+                {
+                    queue.write_buffer(buffer, 0, &batch_data);
+                    tree_batch_upload_bytes = required_bytes;
+                }
+                cache.instance_data = batch_data;
+                tree_batch_rebuilds = 1;
+            }
+            cache.groups = batch_groups;
+            cache.last_used = self.tree_batch_use_clock;
+            self.active_tree_batch_cache = Some(cache_index);
         }
 
         let mut drawn_levels = 0_u32;
@@ -3527,6 +3791,9 @@ impl TerrainHorizonRenderer {
             pass.set_pipeline(terrain_pipeline);
             pass.set_bind_group(1, &self.renderer._material_resources.bind_group, &[]);
             pass.set_bind_group(2, &self.renderer.exact_coverage.bind_group, &[]);
+            if let Some(index_buffer) = self.renderer.horizon_index_buffer.as_ref() {
+                pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+            }
             for level in terrain_levels.iter().rev() {
                 let mut level_drawn = false;
                 for resource in &level.tiles {
@@ -3537,7 +3804,11 @@ impl TerrainHorizonRenderer {
                     pass.set_bind_group(0, &self.slots[slot_index].render_bind_group, &[]);
                     let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
                         / self.renderer.horizon_render_cell_stride;
-                    pass.draw(0..render_cells.pow(2) * 6, 0..1);
+                    if self.renderer.horizon_indexed_geometry {
+                        pass.draw_indexed(0..self.renderer.horizon_index_count, 0, 0..1);
+                    } else {
+                        pass.draw(0..render_cells.pow(2) * 6, 0..1);
+                    }
                     drawn_tiles = drawn_tiles.saturating_add(1);
                     level_drawn = true;
                 }
@@ -3555,27 +3826,54 @@ impl TerrainHorizonRenderer {
             };
             pass.set_pipeline(tree_pipeline);
             pass.set_bind_group(1, &self.renderer.exact_coverage.bind_group, &[]);
-            for level in &vegetation_levels {
-                if level.snapshot.sample_spacing > TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING {
-                    continue;
+            if self.tree_batching {
+                if let Some(cache) = self
+                    .active_tree_batch_cache
+                    .map(|index| &self.tree_batch_caches[index])
+                    && let Some(instance_buffer) = cache.instance_buffer.as_ref()
+                {
+                    for group in &cache.groups {
+                        let slot = &self.slots[group.resource_slot as usize];
+                        pass.set_bind_group(0, &slot.tree_render_bind_group, &[]);
+                        pass.set_vertex_buffer(
+                            0,
+                            instance_buffer
+                                .slice(group.byte_offset..group.byte_offset + group.byte_len),
+                        );
+                        pass.draw(
+                            0..TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE,
+                            0..group.instance_count,
+                        );
+                        drawn_tree_instances =
+                            drawn_tree_instances.saturating_add(group.instance_count);
+                    }
                 }
-                for resource in &level.tiles {
-                    if !self.visible_vegetation_slots[resource.resource_slot as usize] {
+                drawn_tree_tiles = tree_batch_source_tiles;
+            } else {
+                for level in &vegetation_levels {
+                    if level.snapshot.sample_spacing
+                        > TERRAIN_PREVIEW_MAX_TREE_RECORD_SAMPLE_SPACING
+                    {
                         continue;
                     }
-                    let slot = &self.slots[resource.resource_slot as usize];
-                    let Some(instance_buffer) = slot.tree_instance_buffer.as_ref() else {
-                        continue;
-                    };
-                    pass.set_bind_group(0, &slot.tree_render_bind_group, &[]);
-                    pass.set_vertex_buffer(0, instance_buffer.slice(..));
-                    pass.draw(
-                        0..TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE,
-                        0..slot.tree_instance_count,
-                    );
-                    drawn_tree_tiles = drawn_tree_tiles.saturating_add(1);
-                    drawn_tree_instances =
-                        drawn_tree_instances.saturating_add(slot.tree_instance_count);
+                    for resource in &level.tiles {
+                        if !self.visible_vegetation_slots[resource.resource_slot as usize] {
+                            continue;
+                        }
+                        let slot = &self.slots[resource.resource_slot as usize];
+                        let Some(instance_buffer) = slot.tree_instance_buffer.as_ref() else {
+                            continue;
+                        };
+                        pass.set_bind_group(0, &slot.tree_render_bind_group, &[]);
+                        pass.set_vertex_buffer(0, instance_buffer.slice(..));
+                        pass.draw(
+                            0..TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE,
+                            0..slot.tree_instance_count,
+                        );
+                        drawn_tree_tiles = drawn_tree_tiles.saturating_add(1);
+                        drawn_tree_instances =
+                            drawn_tree_instances.saturating_add(slot.tree_instance_count);
+                    }
                 }
             }
         }
@@ -3641,11 +3939,17 @@ impl TerrainHorizonRenderer {
             tree_instance_count.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE);
         let render_cells =
             TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS / self.renderer.horizon_render_cell_stride;
-        let vertex_count = drawn_tiles
-            .saturating_mul(render_cells.pow(2) * 6)
-            .saturating_add(
-                drawn_tree_instances.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE),
-            );
+        let terrain_submitted_vertices = drawn_tiles.saturating_mul(render_cells.pow(2) * 6);
+        let terrain_submitted_indices = if self.renderer.horizon_indexed_geometry {
+            terrain_submitted_vertices
+        } else {
+            0
+        };
+        let terrain_logical_vertices =
+            drawn_tiles.saturating_mul(self.renderer.horizon_logical_vertex_count);
+        let vertex_count = terrain_submitted_vertices.saturating_add(
+            drawn_tree_instances.saturating_mul(TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE),
+        );
         let normal_halo_samples_per_tile = terrain_horizon_normal_halo_samples_per_tile();
         let normal_halo_fixed_bytes = u64::from(self.admission.resource_slots())
             .saturating_mul(u64::from(normal_halo_samples_per_tile))
@@ -3660,13 +3964,27 @@ impl TerrainHorizonRenderer {
                     .saturating_add(TERRAIN_PREVIEW_UNIFORM_BYTES.saturating_mul(2)),
             )
             .saturating_add(TERRAIN_EXACT_COVERAGE_UNIFORM_BYTES)
-            .saturating_add(TERRAIN_EXACT_COVERAGE_MASK_BYTES);
+            .saturating_add(TERRAIN_EXACT_COVERAGE_MASK_BYTES)
+            .saturating_add(self.renderer.horizon_index_buffer_bytes);
         let vegetation_bytes = self
             .slots
             .iter()
             .map(|slot| slot.tree_instance_bytes)
             .sum::<u64>();
-        let resident_bytes = fixed_resident_bytes.saturating_add(vegetation_bytes);
+        let tree_batch_resident_bytes = if self.tree_batching {
+            self.tree_batch_caches
+                .iter()
+                .map(|cache| cache.instance_capacity)
+                .sum()
+        } else {
+            0
+        };
+        let tree_batch_draw_calls = self
+            .active_tree_batch_cache
+            .map_or(0, |index| self.tree_batch_caches[index].groups.len());
+        let resident_bytes = fixed_resident_bytes
+            .saturating_add(vegetation_bytes)
+            .saturating_add(tree_batch_resident_bytes);
         let vegetation_ready_tiles = vegetation_resources
             .iter()
             .filter(|resource| {
@@ -3752,6 +4070,30 @@ impl TerrainHorizonRenderer {
             far_culled_tiles,
             drawn_tree_tiles,
             drawn_tree_instances,
+            indexed_geometry: self.renderer.horizon_indexed_geometry,
+            terrain_draw_calls: drawn_tiles,
+            tree_draw_calls: if self.tree_batching {
+                u32::try_from(tree_batch_draw_calls).unwrap_or(u32::MAX)
+            } else {
+                drawn_tree_tiles
+            },
+            tree_uniform_writes,
+            tree_bind_group_changes: if self.tree_batching {
+                u32::try_from(tree_batch_draw_calls).unwrap_or(u32::MAX)
+            } else {
+                drawn_tree_tiles
+            },
+            tree_vertex_buffer_changes: if self.tree_batching {
+                u32::try_from(tree_batch_draw_calls).unwrap_or(u32::MAX)
+            } else {
+                drawn_tree_tiles
+            },
+            tree_batching: self.tree_batching,
+            tree_batch_upload_bytes,
+            tree_batch_rebuilds,
+            tree_batch_resident_bytes,
+            terrain_submitted_indices,
+            terrain_logical_vertices,
             vertex_count,
             vegetation_ready_tiles,
             pending_vegetation_tiles,
@@ -4629,6 +4971,32 @@ mod tests {
     }
 
     #[test]
+    fn horizon_index_grid_preserves_legacy_triangles_and_winding() {
+        let indices = terrain_horizon_grid_indices(1).unwrap();
+        let cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS;
+        let vertices_per_axis = cells + 1;
+        assert_eq!(indices.len(), usize::try_from(cells.pow(2) * 6).unwrap());
+        assert_eq!(indices.iter().copied().max(), Some(4_224));
+        for (legacy_vertex, indexed_vertex) in indices.iter().copied().enumerate() {
+            let legacy_vertex = u32::try_from(legacy_vertex).unwrap();
+            let cell_index = legacy_vertex / 6;
+            let cell_x = cell_index % cells;
+            let cell_z = cell_index / cells;
+            let corner = match legacy_vertex % 6 {
+                0 => [0, 0],
+                1 => [0, 1],
+                2 => [1, 0],
+                3 => [0, 1],
+                4 => [1, 1],
+                _ => [1, 0],
+            };
+            let expected = (cell_z + corner[1]) * vertices_per_axis + cell_x + corner[0];
+            assert_eq!(u32::from(indexed_vertex), expected);
+        }
+        assert_eq!(indices.len() * size_of::<u16>(), 49_152);
+    }
+
+    #[test]
     fn horizon_outer_edges_select_the_coarse_normal_footprint() {
         let mut clipmap = TerrainClipmap::new(TerrainClipmapConfig {
             level_count: 2,
@@ -4704,6 +5072,9 @@ mod tests {
         assert!(shader.contains("west_or_east && (rendered_z & 1) != 0"));
         assert!(shader.contains("north_or_south && (rendered_x & 1) != 0"));
         assert!(shader.contains("stitched_height + 1.0"));
+        assert!(shader.contains("fn terrain_indexed_vertex("));
+        assert!(shader.contains("fn vertex_horizon_indexed_main("));
+        assert!(shader.contains("fn vertex_horizon_indexed_multiview_main("));
         assert!(shader.contains("TERRAIN_HORIZON_DISABLE_TEXTURES"));
         assert!(shader.contains(
             "input.material < 256u\n        && (params.content_stage_flags.w & \
@@ -4772,6 +5143,11 @@ mod tests {
         assert_eq!(values[panel_stride + 8], 1.0);
         assert!((1.0..=3.0).contains(&values[6]));
         assert_eq!(values[9], 3.0);
+        assert_eq!(values[10], 0.0);
+        assert!(
+            super::super::TERRAIN_PREVIEW_TREE_WGSL
+                .contains("let instance_view_mask = u32(round(input.panel_rank.z));")
+        );
     }
 
     #[test]

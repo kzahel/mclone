@@ -21,6 +21,10 @@ pub struct TerrainViewEngineConfig {
     /// This changes presentation density only; residency, source identity,
     /// exact coverage, and bounded feature ownership remain unchanged.
     pub render_cell_stride: u32,
+    /// Selects shared indexed-grid horizon submission.
+    pub indexed_geometry: bool,
+    /// Selects visible proxy-tree stream batching.
+    pub tree_batching: bool,
     pub vegetation_enabled: bool,
     pub color_profile: RenderColorProfile,
 }
@@ -99,6 +103,8 @@ impl TerrainViewEngine {
             material_atlas,
             config.clipmap,
             config.render_cell_stride,
+            config.indexed_geometry,
+            config.tree_batching,
             vegetation_executor,
             target_color_transform,
         )?;
@@ -361,6 +367,8 @@ mod tests {
             source: hidden,
             clipmap: TerrainClipmapConfig::default(),
             render_cell_stride: 1,
+            indexed_geometry: false,
+            tree_batching: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
         }
@@ -377,6 +385,8 @@ mod tests {
             source: source(12_345, 1),
             clipmap: TerrainClipmapConfig::default(),
             render_cell_stride,
+            indexed_geometry: false,
+            tree_batching: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
         };

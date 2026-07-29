@@ -627,20 +627,14 @@ fn sample_color(
     return terrain_color(sample, light);
 }
 
-fn terrain_vertex(
-    vertex_index: u32,
+fn terrain_sample_vertex(
+    sample_x: u32,
+    sample_z: u32,
     instance_index: u32,
     view_index: u32,
 ) -> VertexOutput {
     let cells = u32(params.origin_spacing_cells.w);
     let cell_stride = max(terrain_render_cell_stride, 1u);
-    let render_cells = cells / cell_stride;
-    let cell_index = vertex_index / 6u;
-    let cell_x = (cell_index % render_cells) * cell_stride;
-    let cell_z = (cell_index / render_cells) * cell_stride;
-    let corner = grid_corner(vertex_index % 6u);
-    let sample_x = cell_x + corner.x * cell_stride;
-    let sample_z = cell_z + corner.y * cell_stride;
     let logical_x = i32(sample_x);
     let logical_z = i32(sample_z);
     let index = sample_z * params.layer_samples_size.y + sample_x;
@@ -819,6 +813,42 @@ fn terrain_vertex(
     return out;
 }
 
+fn terrain_vertex(
+    vertex_index: u32,
+    instance_index: u32,
+    view_index: u32,
+) -> VertexOutput {
+    let cells = u32(params.origin_spacing_cells.w);
+    let cell_stride = max(terrain_render_cell_stride, 1u);
+    let render_cells = cells / cell_stride;
+    let cell_index = vertex_index / 6u;
+    let cell_x = (cell_index % render_cells) * cell_stride;
+    let cell_z = (cell_index / render_cells) * cell_stride;
+    let corner = grid_corner(vertex_index % 6u);
+    return terrain_sample_vertex(
+        cell_x + corner.x * cell_stride,
+        cell_z + corner.y * cell_stride,
+        instance_index,
+        view_index,
+    );
+}
+
+fn terrain_indexed_vertex(
+    vertex_index: u32,
+    instance_index: u32,
+    view_index: u32,
+) -> VertexOutput {
+    let cells = u32(params.origin_spacing_cells.w);
+    let cell_stride = max(terrain_render_cell_stride, 1u);
+    let vertices_per_axis = cells / cell_stride + 1u;
+    return terrain_sample_vertex(
+        (vertex_index % vertices_per_axis) * cell_stride,
+        (vertex_index / vertices_per_axis) * cell_stride,
+        instance_index,
+        view_index,
+    );
+}
+
 @vertex
 fn vertex_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -834,6 +864,23 @@ fn vertex_multiview_main(
     @builtin(view_index) view_index: i32,
 ) -> VertexOutput {
     return terrain_vertex(vertex_index, instance_index, u32(view_index));
+}
+
+@vertex
+fn vertex_horizon_indexed_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    return terrain_indexed_vertex(vertex_index, instance_index, 0u);
+}
+
+@vertex
+fn vertex_horizon_indexed_multiview_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+    @builtin(view_index) view_index: i32,
+) -> VertexOutput {
+    return terrain_indexed_vertex(vertex_index, instance_index, u32(view_index));
 }
 
 @fragment
