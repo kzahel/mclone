@@ -558,8 +558,12 @@ pub(crate) fn xr_game_ui_panel_height_blocks() -> f32 {
 
 impl McloneSceneHost {
     pub fn set_xr_render_path_state(&mut self, state: Option<GameXrRenderPathState>) {
+        let active_mode_changed = self.xr_render_path_state.map(|state| state.active_mode)
+            != state.map(|state| state.active_mode);
         self.xr_render_path_state = state;
-        self.reset_terrain_topology_adaptation_timing();
+        if active_mode_changed {
+            self.reset_terrain_topology_adaptation_timing();
+        }
     }
 
     pub fn take_xr_render_mode_request(&mut self) -> Option<GameXrRenderMode> {
