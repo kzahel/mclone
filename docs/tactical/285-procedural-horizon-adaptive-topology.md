@@ -1,6 +1,6 @@
 # Tactical 285: Procedural-horizon adaptive topology
 
-Status: active 2026-07-29
+Status: completed 2026-07-29
 
 ## Motivation
 
@@ -208,7 +208,7 @@ adaptive direction rather than hiding the result behind a default change.
 
 ### 2026-07-29: retained ladder and fixed Quest curves
 
-Commit `107370b7` retains the three global index grids and routes quality,
+Commit `29813927` retains the three global index grids and routes quality,
 balanced, performance, and explicit curves through the shared terrain engine.
 Prepared records remain full-grid and retain their 15,548,000-byte bound.
 The only new fixed GPU ownership is the expected 15,360 index bytes. Settled
@@ -222,7 +222,7 @@ Performance makes that faceting more apparent, so it is accepted as an
 explicit pressure floor rather than a visual default. Synthetic stereo uses
 one curve for both eyes without a layer mismatch.
 
-The fixed Quest 3 comparison used the release APK from `107370b7`, RD5,
+The fixed Quest 3 comparison used the release APK from `29813927`, RD5,
 ten levels, an elevated `(8,220,8)` pose, textures on, trees and actors off,
 72 Hz, per-eye rendering, a five-second frozen settle, and a twelve-second
 sample. Timestamp queries remained off; the GPU values are the ordinary Meta
@@ -239,3 +239,63 @@ reported GPU time, and restores the fixed stress view to the frame period.
 Performance removes 65.5% and saves 2.717 ms. The static compatibility default
 therefore remains quality, while balanced and performance are accepted inputs
 to Stage E's opt-in adaptive controller.
+
+### 2026-07-29: shared adaptive controller and platform proof
+
+Commits `ca250111` and `3a979424` add the opt-in shared controller and preserve
+its timing history across ordinary XR UI-state publication. The startup
+contract is `--terrain-lod-topology-adaptation off|auto`, with
+`terrainLodTopologyAdaptation` as the browser equivalent. `off` remains the
+default. `auto` starts at the selected named curve, treats it as the
+upper-quality limit, and may step through quality, balanced, and performance.
+Explicit diagnostic curves and the non-indexed comparator reject adaptation
+instead of silently changing meaning.
+
+The controller consumes the existing completed-frame budget signal. It uses a
+one-eighth EWMA, steps down after eight frames above display period minus
+`0.5ms`, steps up after 360 frames below display period minus `2.0ms`, and
+waits 180 valid settled frames after a transition. Target-not-ready frames and
+frames with prepared dispatches do not build transition evidence. Display
+period, render-target topology, render scale, view/session, and lifecycle
+changes reset timing history. There are no timestamp queries, synchronous
+readbacks, or new per-frame GPU resources.
+
+Unit traces cover fixed mode, overload, cooldown, slow recovery, alternating
+noise, requested upper limits, target-period resets, and invalid signals.
+Native, Android, XR, and browser hosts all route observations into the same
+scene-owned policy. The browser adapter uses CPU submit duration plus
+missed-vsync pressure and recognizes faster standard display periods without
+GPU queries. Diagnostics expose enabled/requested/active tiers, transitions,
+cooldown and streaks, smoothed work, target period, submitted triangles, and
+per-stride tile counts.
+
+The physical Quest 3 adaptive runs used the same release RD5 elevated scene
+and actor/tree-disabled controls as the fixed sweep:
+
+| Sequence | Final tier | App avg/p95 | Meta GPU | Over period |
+|---|---|---:|---:|---:|
+| 72 Hz stationary | balanced | `12.580/13.167ms` | `7.607ms` | `0.1%` |
+| 90 Hz induced pressure | performance | `11.006/11.760ms` | `6.705ms` | `34.2%` |
+| 72 Hz moving orbit/recovery | quality | `9.741/12.178ms` | `4.917ms` | `0.2%` |
+
+The stationary run performs one quality-to-balanced transition and then
+matches the fixed balanced row within measurement noise. Its settled frame
+reports zero prepared dispatches. The 90 Hz run steps through balanced to
+performance, proving the floor is reachable, but performance is not enough to
+hold this stress view at 90 Hz. Adaptation reports that limit honestly instead
+of inventing another lower-quality mode. The moving orbit first steps to
+balanced during startup pressure and later recovers to quality after sustained
+headroom; it ends with two transitions and zero current preparation work.
+
+The headed browser composition probe also starts with a quality ceiling,
+selects balanced once, and renders ten levels and 66 visible tiles as
+`32/22/12` stride-1/2/4 tiles, or 313,344 submitted triangles. Its inspected
+elevated capture contains continuous terrain, exact foreground, rivers,
+mountains, tree proxies, and no clear-color or transparent leakage. Commit
+`61d21919` records these fields in browser smoke receipts and exposes the two
+controls directly through the Quest validator.
+
+The static product default remains fixed quality. The adaptive path is fully
+implemented and physically validated, but promotion can be decided separately
+with ordinary actors, trees, and representative product motion rather than
+turning an actor-skipped stress calibration into a quality-policy decision.

@@ -294,9 +294,10 @@ and agree with Meta app GPU within `0.221ms`. Trees-off leaves the same
 latest-eye ground submission and still measures `8.952ms`; proxy trees add
 about `0.50ms` GPU and are not the binding GPU owner.
 
-Active Tactical
-[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns the next
-renderer experiment. Its retained seam-compatible `1x/2x/4x` topology ladder
+Completed Tactical
+[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns the
+topology-density execution record. Its retained seam-compatible `1x/2x/4x`
+topology ladder
 now keeps the same `65x65` resident samples and prepared records while adding
 only 15,360 global index bytes. Native quality pixels are byte-identical to
 the old stride-one path, inspected preset and stereo captures have no cracks
@@ -308,8 +309,19 @@ reported app GPU from `9.558ms` to `7.603ms`, and over-period frames from
 `30.6%` to `0.1%`. Performance submits 150,016 triangles, reports `6.841ms`
 app GPU, and has no over-period frames. Balanced retains better distant
 silhouettes; performance is an explicit pressure floor. Quality remains the
-static compatibility default while Stage E adds opt-in conservative
-frame-budget adaptation. Do not split the combined tiled render pass for
+static compatibility default.
+
+The opt-in shared frame-budget controller is also complete. It uses ordinary
+completed-frame work with fast degradation, slow recovery, and cooldown;
+prepared refills do not count as pressure evidence, and it adds no timestamps,
+readbacks, or persistent terrain ownership. At 72 Hz the fixed stress view
+steps quality to balanced and matches the fixed balanced row at
+`12.580/13.167ms` average/p95 app work, `7.607ms` Meta app GPU, and `0.1%`
+over-period frames. A 90 Hz pressure run reaches performance but still records
+`34.2%` over-period frames, making the retained floor's limit explicit. A
+moving 72 Hz orbit recovers from balanced to quality after sustained headroom.
+Headed WebGPU selects balanced from a quality ceiling and renders inspected
+continuous composed pixels. Do not split the combined tiled render pass for
 attribution: Quest in-pass timestamp writes were tested and did not bracket
 deferred tiled raster completion.
 

@@ -411,10 +411,29 @@ binding lever. Quality/balanced/performance submit
 `9.558/7.603/6.841ms` app GPU. Their app-work averages are
 `13.770/12.584/11.590ms`, with `30.6/0.1/0.0%` over-period frames.
 Balanced preserves the stronger silhouette and saves 1.955 ms GPU; performance
-is the accepted pressure floor and saves 2.717 ms. Both now qualify for the
-opt-in adaptive controller, while the static default remains quality. Quest
-in-pass timestamp writes remain rejected because they do not bracket deferred
-tiled raster completion.
+is the accepted pressure floor and saves 2.717 ms. Both feed the completed
+opt-in shared adaptive controller, while the static default remains quality.
+Quest in-pass timestamp writes remain rejected because they do not bracket
+deferred tiled raster completion.
+
+The adaptive controller uses existing completed-frame work and display period,
+not timestamps or readbacks. At 72 Hz the fixed elevated stress view steps
+quality to balanced and settles at `12.580/13.167ms` average/p95 app work,
+`7.607ms` Meta app GPU, and `0.1%` over-period frames, matching the fixed
+balanced curve. At 90 Hz it reaches performance and improves to
+`11.006/11.760ms` and `6.705ms` GPU, but still has `34.2%` over-period frames:
+the retained floor cannot fully hold that stress view at 90 Hz. A 72 Hz moving
+orbit steps down during initial pressure, then returns balanced to quality
+after sustained headroom, ending at `9.741/12.178ms`, `4.917ms` GPU, and
+`0.2%` over-period frames.
+
+The policy degrades after eight EWMA-over-budget frames, recovers only after
+360 materially under-budget frames, and holds a 180-frame cooldown. Prepared
+refills pause evidence, and settled rows report zero preparation dispatches.
+Headed WebGPU also selects balanced from a quality ceiling and produces
+inspected continuous composed pixels. Tactical
+[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) is the
+execution record.
 
 Trees retain a separate CPU target. Two enabled repeats average `7.713ms`
 render-thread CPU versus `4.635ms` with trees disabled even though the settled
