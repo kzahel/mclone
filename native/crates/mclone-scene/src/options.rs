@@ -114,6 +114,7 @@ impl McloneSceneHostOptions {
     }
 
     pub fn validated(self) -> Result<Self> {
+        self.startup.terrain_lod.validated()?;
         if self.startup.terrain_presentation
             == mclone_app_runtime::startup_args::TerrainPresentationMode::Composed
         {

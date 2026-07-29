@@ -234,6 +234,42 @@ Both composed rows start target-ready with 160 slots, 34 drawn terrain tiles,
 and 523 drawn proxy trees. The horizon itself is the current RD5 optimization
 target; fog and ten prepared actors do not explain the regression.
 
+Tactical
+[`282`](../tactical/282-quest-procedural-horizon-quality-scaling.md) replaces
+the physical-headset view dependency with a receipted synthetic stereo pose at
+`(8,220,8)`, yaw 180 degrees. At that elevated view, exact-only costs
+`3.383/3.723ms` average/p95 app work, while repeated full `10/1` horizon rows
+cost `16.864–17.102ms` average and `17.992–18.028ms` p95. The accepted full
+horizon draws 34–35 terrain tiles and 523 proxy trees and owns `123.0 MiB` of
+fixed GPU resources. This is a more horizon-exposed stress view, not a
+replacement for moving product lanes.
+
+The shared policy now exposes level count, finest power-of-two spacing, proxy
+trees, block-atlas sampling, and maximum horizon distance to native CLI and
+browser query inputs. Exact-only is the zero-allocation/off mode. Fewer levels
+reduce fixed residency linearly by about `12.3 MiB` per level; spacing,
+distance, textures, and trees do not currently shrink fixed slot allocation.
+Distance and classic fog reject too few tiles to help in the measured view.
+Textures off, high fixed foveation, and render scale `0.75` are also neutral.
+
+The useful quality curve has a sharp knee. Six levels already recover nearly
+the full cost (`16.508ms` average), while four levels cost `13.821ms` but show
+a conspicuous far cutoff. Four levels with trees disabled holds 72 Hz at
+`12.833/13.387ms`, `0.1%` over-period, and `49.2 MiB`, but its loss of distant
+water/mountains and proxy vegetation makes it an explicit performance tier,
+not a new default.
+
+The next behavior-preserving renderer experiment is an indexed shared grid.
+The current horizon issues 24,576 non-indexed vertex invocations per visible
+64-by-64-cell tile and repeats the procedural sample, stitched height,
+neighbour-normal, lighting, and projection work at triangle corners. A
+65-by-65 logical grid with the same 24,576 indices can expose only 4,225
+unique vertices to the post-transform cache while preserving the exact
+topology and pixels. Proxy vegetation is the second target: 32 visible tile
+uniform/bind/buffer/draw sequences per eye explain the measured
+`2.6–2.9ms` tree-on thread-CPU delta and should be collapsed into one or a
+small number of absolute instance streams.
+
 That corrective review accepted one additional live-source limitation. The
 detached canonical renderer separates exact natural-tree meshes and enforces
 whole-record XOR. The game retains natural tree blocks inside ordinary

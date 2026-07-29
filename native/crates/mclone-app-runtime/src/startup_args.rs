@@ -41,6 +41,11 @@ pub const ARG_SECTION_OCCLUSION: &str = "--section-occlusion";
 pub const ARG_FULLBRIGHT: &str = "--fullbright";
 pub const ARG_RENDER_COLOR_PROFILE: &str = "--render-color-profile";
 pub const ARG_TERRAIN_PRESENTATION: &str = "--terrain-presentation";
+pub const ARG_TERRAIN_LOD_LEVELS: &str = "--terrain-lod-levels";
+pub const ARG_TERRAIN_LOD_BASE_SPACING: &str = "--terrain-lod-base-spacing";
+pub const ARG_TERRAIN_LOD_TREES: &str = "--terrain-lod-trees";
+pub const ARG_TERRAIN_LOD_TEXTURES: &str = "--terrain-lod-textures";
+pub const ARG_TERRAIN_LOD_DISTANCE: &str = "--terrain-lod-distance";
 pub const ARG_FOG_MODE: &str = "--fog-mode";
 pub const ARG_SCREENSHOT_EYE: &str = "--screenshot-eye";
 pub const ARG_SCREENSHOT_TARGET: &str = "--screenshot-target";
@@ -74,6 +79,11 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_FULLBRIGHT,
     ARG_RENDER_COLOR_PROFILE,
     ARG_TERRAIN_PRESENTATION,
+    ARG_TERRAIN_LOD_LEVELS,
+    ARG_TERRAIN_LOD_BASE_SPACING,
+    ARG_TERRAIN_LOD_TREES,
+    ARG_TERRAIN_LOD_TEXTURES,
+    ARG_TERRAIN_LOD_DISTANCE,
     ARG_FOG_MODE,
     ARG_SCREENSHOT_EYE,
     ARG_SCREENSHOT_TARGET,
@@ -102,6 +112,11 @@ pub const QUERY_SECTION_OCCLUSION: &str = "sectionOcclusion";
 pub const QUERY_FULLBRIGHT: &str = "fullbright";
 pub const QUERY_RENDER_COLOR_PROFILE: &str = "renderColorProfile";
 pub const QUERY_TERRAIN_PRESENTATION: &str = "terrainPresentation";
+pub const QUERY_TERRAIN_LOD_LEVELS: &str = "terrainLodLevels";
+pub const QUERY_TERRAIN_LOD_BASE_SPACING: &str = "terrainLodBaseSpacing";
+pub const QUERY_TERRAIN_LOD_TREES: &str = "terrainLodTrees";
+pub const QUERY_TERRAIN_LOD_TEXTURES: &str = "terrainLodTextures";
+pub const QUERY_TERRAIN_LOD_DISTANCE: &str = "terrainLodDistance";
 pub const QUERY_FOG_MODE: &str = "fogMode";
 pub const QUERY_SCREENSHOT_EYE: &str = "screenshotEye";
 pub const QUERY_SCREENSHOT_TARGET: &str = "screenshotTarget";
@@ -130,6 +145,11 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_FULLBRIGHT,
     QUERY_RENDER_COLOR_PROFILE,
     QUERY_TERRAIN_PRESENTATION,
+    QUERY_TERRAIN_LOD_LEVELS,
+    QUERY_TERRAIN_LOD_BASE_SPACING,
+    QUERY_TERRAIN_LOD_TREES,
+    QUERY_TERRAIN_LOD_TEXTURES,
+    QUERY_TERRAIN_LOD_DISTANCE,
     QUERY_FOG_MODE,
     QUERY_SCREENSHOT_EYE,
     QUERY_SCREENSHOT_TARGET,
@@ -139,6 +159,10 @@ pub const DEFAULT_STARTUP_SEED: i64 = 12_345;
 pub const DEFAULT_STARTUP_CHUNK_X: i32 = 0;
 pub const DEFAULT_STARTUP_CHUNK_Z: i32 = 0;
 pub const DEFAULT_STARTUP_RENDER_DISTANCE: u32 = 5;
+pub const DEFAULT_TERRAIN_LOD_LEVELS: u32 = 10;
+pub const DEFAULT_TERRAIN_LOD_BASE_SPACING: u32 = 1;
+pub const MAX_TERRAIN_LOD_LEVELS: u32 = 11;
+pub const MAX_TERRAIN_LOD_SAMPLE_SPACING: u32 = 1_024;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum TerrainPresentationMode {
@@ -153,6 +177,71 @@ impl TerrainPresentationMode {
             Self::ExactOnly => "exact-only",
             Self::Composed => "composed",
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TerrainLodSettings {
+    pub level_count: u32,
+    pub base_sample_spacing: u32,
+    pub trees_enabled: bool,
+    pub textures_enabled: bool,
+    pub max_distance_blocks: Option<f32>,
+}
+
+impl Default for TerrainLodSettings {
+    fn default() -> Self {
+        Self {
+            level_count: DEFAULT_TERRAIN_LOD_LEVELS,
+            base_sample_spacing: DEFAULT_TERRAIN_LOD_BASE_SPACING,
+            trees_enabled: true,
+            textures_enabled: true,
+            max_distance_blocks: None,
+        }
+    }
+}
+
+impl TerrainLodSettings {
+    pub fn validated(self) -> Result<Self> {
+        if !(1..=MAX_TERRAIN_LOD_LEVELS).contains(&self.level_count) {
+            bail!(
+                "terrain LOD level count must be between 1 and {MAX_TERRAIN_LOD_LEVELS}, got {}",
+                self.level_count
+            );
+        }
+        if !self.base_sample_spacing.is_power_of_two()
+            || !(1..=MAX_TERRAIN_LOD_SAMPLE_SPACING).contains(&self.base_sample_spacing)
+        {
+            bail!(
+                "terrain LOD base spacing must be a power of two from 1 through \
+                 {MAX_TERRAIN_LOD_SAMPLE_SPACING}, got {}",
+                self.base_sample_spacing
+            );
+        }
+        let coarsest = self
+            .base_sample_spacing
+            .checked_shl(self.level_count.saturating_sub(1))
+            .filter(|spacing| *spacing <= MAX_TERRAIN_LOD_SAMPLE_SPACING)
+            .with_context(|| {
+                format!(
+                    "terrain LOD levels {} and base spacing {} exceed maximum coarsest spacing {}",
+                    self.level_count, self.base_sample_spacing, MAX_TERRAIN_LOD_SAMPLE_SPACING
+                )
+            })?;
+        debug_assert!(coarsest.is_power_of_two());
+        if self
+            .max_distance_blocks
+            .is_some_and(|distance| !distance.is_finite() || distance <= 0.0)
+        {
+            bail!("terrain LOD distance must be a finite positive number or full");
+        }
+        Ok(self)
+    }
+
+    pub fn distance_label(self) -> String {
+        self.max_distance_blocks
+            .map(|distance| format!("{distance:.0}"))
+            .unwrap_or_else(|| "full".to_owned())
     }
 }
 
@@ -190,6 +279,7 @@ pub struct StartupSceneOptions {
     pub light_status_batch_size: usize,
     pub terrain_presentation: TerrainPresentationMode,
     pub terrain_presentation_explicit: bool,
+    pub terrain_lod: TerrainLodSettings,
     pub fog_mode_override: Option<GameFogMode>,
 }
 
@@ -216,6 +306,7 @@ impl Default for StartupSceneOptions {
             light_status_batch_size: DEFAULT_LIGHT_STATUS_BATCH_SIZE,
             terrain_presentation: TerrainPresentationMode::ExactOnly,
             terrain_presentation_explicit: false,
+            terrain_lod: TerrainLodSettings::default(),
             fog_mode_override: None,
         }
     }
@@ -516,6 +607,28 @@ impl StartupArgState {
                     parse_terrain_presentation_mode(ARG_TERRAIN_PRESENTATION, args.next())?;
                 self.scene.terrain_presentation_explicit = true;
             }
+            ARG_TERRAIN_LOD_LEVELS => {
+                self.scene.terrain_lod.level_count =
+                    parse_u32_arg(ARG_TERRAIN_LOD_LEVELS, args.next())?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
+            ARG_TERRAIN_LOD_BASE_SPACING => {
+                self.scene.terrain_lod.base_sample_spacing =
+                    parse_u32_arg(ARG_TERRAIN_LOD_BASE_SPACING, args.next())?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
+            ARG_TERRAIN_LOD_TREES => {
+                self.scene.terrain_lod.trees_enabled =
+                    parse_bool_arg(ARG_TERRAIN_LOD_TREES, args.next())?;
+            }
+            ARG_TERRAIN_LOD_TEXTURES => {
+                self.scene.terrain_lod.textures_enabled =
+                    parse_bool_arg(ARG_TERRAIN_LOD_TEXTURES, args.next())?;
+            }
+            ARG_TERRAIN_LOD_DISTANCE => {
+                self.scene.terrain_lod.max_distance_blocks =
+                    parse_terrain_lod_distance(ARG_TERRAIN_LOD_DISTANCE, args.next())?;
+            }
             ARG_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
             }
@@ -635,6 +748,28 @@ impl StartupArgState {
                 self.scene.terrain_presentation =
                     parse_terrain_presentation_mode(QUERY_TERRAIN_PRESENTATION, value)?;
                 self.scene.terrain_presentation_explicit = true;
+            }
+            QUERY_TERRAIN_LOD_LEVELS => {
+                self.scene.terrain_lod.level_count =
+                    parse_u32_arg(QUERY_TERRAIN_LOD_LEVELS, value)?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
+            QUERY_TERRAIN_LOD_BASE_SPACING => {
+                self.scene.terrain_lod.base_sample_spacing =
+                    parse_u32_arg(QUERY_TERRAIN_LOD_BASE_SPACING, value)?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
+            QUERY_TERRAIN_LOD_TREES => {
+                self.scene.terrain_lod.trees_enabled =
+                    parse_bool_arg(QUERY_TERRAIN_LOD_TREES, value)?;
+            }
+            QUERY_TERRAIN_LOD_TEXTURES => {
+                self.scene.terrain_lod.textures_enabled =
+                    parse_bool_arg(QUERY_TERRAIN_LOD_TEXTURES, value)?;
+            }
+            QUERY_TERRAIN_LOD_DISTANCE => {
+                self.scene.terrain_lod.max_distance_blocks =
+                    parse_terrain_lod_distance(QUERY_TERRAIN_LOD_DISTANCE, value)?;
             }
             QUERY_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(QUERY_FOG_MODE, value)?);
@@ -790,6 +925,21 @@ pub fn parse_fog_mode(flag: &str, value: Option<String>) -> Result<GameFogMode> 
     }
 }
 
+pub fn parse_terrain_lod_distance(flag: &str, value: Option<String>) -> Result<Option<f32>> {
+    let value = value.with_context(|| format!("{flag} requires a positive distance or full"))?;
+    let value = value.trim();
+    if matches!(value, "full" | "clipmap" | "unlimited") {
+        return Ok(None);
+    }
+    let distance = value
+        .parse::<f32>()
+        .with_context(|| format!("{flag} requires a positive distance or full, got `{value}`"))?;
+    if !distance.is_finite() || distance <= 0.0 {
+        bail!("{flag} requires a finite positive distance or full, got `{value}`");
+    }
+    Ok(Some(distance))
+}
+
 pub fn parse_f32_vec3_arg(flag: &str, value: Option<String>) -> Result<[f32; 3]> {
     let raw = value.with_context(|| format!("{flag} requires x,y,z"))?;
     let parts = raw
@@ -942,6 +1092,7 @@ mod tests {
                 light_status_batch_size: DEFAULT_LIGHT_STATUS_BATCH_SIZE,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                terrain_lod: TerrainLodSettings::default(),
                 fog_mode_override: None,
             }
         );
@@ -1091,6 +1242,7 @@ mod tests {
                 light_status_batch_size: 5,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                terrain_lod: TerrainLodSettings::default(),
                 fog_mode_override: None,
             }
         );
@@ -1422,6 +1574,7 @@ mod tests {
                 light_status_batch_size: 5,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                terrain_lod: TerrainLodSettings::default(),
                 fog_mode_override: None,
             }
         );
@@ -1512,6 +1665,90 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "--fog-mode must be off, classic, natural, or ground-haze, got `volumetric`"
+        );
+    }
+
+    #[test]
+    fn terrain_lod_axes_are_composable_host_neutral_overrides() {
+        assert_eq!(
+            StartupSceneOptions::default().terrain_lod,
+            TerrainLodSettings::default()
+        );
+        let argv = parse(&[
+            ARG_TERRAIN_LOD_LEVELS,
+            "9",
+            ARG_TERRAIN_LOD_BASE_SPACING,
+            "2",
+            ARG_TERRAIN_LOD_TREES,
+            "false",
+            ARG_TERRAIN_LOD_TEXTURES,
+            "false",
+            ARG_TERRAIN_LOD_DISTANCE,
+            "32768",
+        ]);
+        assert_eq!(
+            argv.scene.terrain_lod,
+            TerrainLodSettings {
+                level_count: 9,
+                base_sample_spacing: 2,
+                trees_enabled: false,
+                textures_enabled: false,
+                max_distance_blocks: Some(32_768.0),
+            }
+        );
+
+        let mut query = StartupArgState::default();
+        for (key, value) in [
+            (QUERY_TERRAIN_LOD_LEVELS, "9"),
+            (QUERY_TERRAIN_LOD_BASE_SPACING, "2"),
+            (QUERY_TERRAIN_LOD_TREES, "false"),
+            (QUERY_TERRAIN_LOD_TEXTURES, "false"),
+            (QUERY_TERRAIN_LOD_DISTANCE, "32768"),
+        ] {
+            assert!(
+                query
+                    .parse_query_param(
+                        key,
+                        Some(value.to_owned()),
+                        RenderDistanceLimits::new(1, 16),
+                    )
+                    .unwrap()
+            );
+        }
+        assert_eq!(query.finish(), argv);
+        assert_eq!(
+            parse(&[ARG_TERRAIN_LOD_DISTANCE, "full"])
+                .scene
+                .terrain_lod
+                .max_distance_blocks,
+            None
+        );
+    }
+
+    #[test]
+    fn terrain_lod_rejects_invalid_topology_and_distance() {
+        for args in [
+            [ARG_TERRAIN_LOD_LEVELS, "12"],
+            [ARG_TERRAIN_LOD_BASE_SPACING, "3"],
+            [ARG_TERRAIN_LOD_DISTANCE, "0"],
+        ] {
+            let mut state = StartupArgState::default();
+            let mut args = args.into_iter().map(str::to_owned);
+            let flag = args.next().unwrap();
+            assert!(
+                state
+                    .parse_next_arg(&flag, &mut args, RenderDistanceLimits::new(1, 16))
+                    .is_err()
+            );
+        }
+        assert!(
+            TerrainLodSettings {
+                level_count: 11,
+                base_sample_spacing: 2,
+                ..TerrainLodSettings::default()
+            }
+            .validated()
+            .is_err()
         );
     }
 

@@ -1481,7 +1481,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1497,6 +1497,11 @@ mod android {
                 .fog_mode_override
                 .map(mclone_ui::GameFogMode::label)
                 .unwrap_or("stored/default"),
+            scene_options.startup.terrain_lod.level_count,
+            scene_options.startup.terrain_lod.base_sample_spacing,
+            scene_options.startup.terrain_lod.trees_enabled,
+            scene_options.startup.terrain_lod.textures_enabled,
+            scene_options.startup.terrain_lod.distance_label(),
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
@@ -3507,6 +3512,15 @@ mod android {
             target_snapshot.active_target_bytes,
             target_snapshot.outstanding_images
         );
+        if perf_frozen_render && let Some(view_pose) = fixed_render_view_pose {
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_FIXED_VIEW x={:.3} y={:.3} z={:.3} yaw_degrees={:.3} stereo=synthetic runtime_updates=frozen",
+                view_pose.position[0],
+                view_pose.position[1],
+                view_pose.position[2],
+                view_pose.yaw_degrees,
+            );
+        }
         terrain.set_xr_render_path_state(Some(ui_xr_render_path_state(target_snapshot)));
         let frame_pipeline_accountant = FramePipelineAccountant::new_live(
             xr_frame_pipeline_accounting_config(display_refresh.current_rate.map(f64::from)),
@@ -5306,8 +5320,14 @@ mod android {
             let start_horizon = self.start_terrain_view.unwrap_or_default();
             let latest_horizon = self.latest_terrain_view.unwrap_or_default();
             log::info!(
-                "MCLONE_ANDROID_XR_PERF_HORIZON start_active={} start_target_ready={} start_ready_slots={} start_exact_columns={} start_exact_center_ready={} start_drawn_levels={} start_drawn_tiles={} start_inner_hole_culled_tiles={} start_frustum_culled_tiles={} start_far_culled_tiles={} start_tree_instances={} start_drawn_tree_tiles={} start_drawn_tree_instances={} start_pending_vegetation_tiles={} start_vegetation_submitted_jobs={} start_vegetation_completed_jobs={} latest_active={} latest_target_ready={} latest_ready_slots={} latest_exact_columns={} latest_exact_center_ready={} horizon_sample_frames={} exact_center_not_ready_frames={} latest_drawn_levels={} latest_drawn_tiles={} latest_inner_hole_culled_tiles={} latest_frustum_culled_tiles={} latest_far_culled_tiles={} latest_tree_instances={} latest_drawn_tree_tiles={} latest_drawn_tree_instances={} latest_pending_vegetation_tiles={} latest_vegetation_submitted_jobs={} latest_vegetation_completed_jobs={} latest_vegetation_transport_failures={} latest_vegetation_job_failures={}",
+                "MCLONE_ANDROID_XR_PERF_HORIZON start_active={} start_configured_levels={} start_finest_spacing={} start_textures_enabled={} start_fixed_resident_bytes={} start_vertex_count={} start_tree_proxy_vertex_count={} start_target_ready={} start_ready_slots={} start_exact_columns={} start_exact_center_ready={} start_drawn_levels={} start_drawn_tiles={} start_inner_hole_culled_tiles={} start_frustum_culled_tiles={} start_far_culled_tiles={} start_tree_instances={} start_drawn_tree_tiles={} start_drawn_tree_instances={} start_pending_vegetation_tiles={} start_vegetation_submitted_jobs={} start_vegetation_completed_jobs={} latest_active={} latest_configured_levels={} latest_finest_spacing={} latest_textures_enabled={} latest_fixed_resident_bytes={} latest_vertex_count={} latest_tree_proxy_vertex_count={} latest_target_ready={} latest_ready_slots={} latest_exact_columns={} latest_exact_center_ready={} horizon_sample_frames={} exact_center_not_ready_frames={} latest_drawn_levels={} latest_drawn_tiles={} latest_inner_hole_culled_tiles={} latest_frustum_culled_tiles={} latest_far_culled_tiles={} latest_tree_instances={} latest_drawn_tree_tiles={} latest_drawn_tree_instances={} latest_pending_vegetation_tiles={} latest_vegetation_submitted_jobs={} latest_vegetation_completed_jobs={} latest_vegetation_transport_failures={} latest_vegetation_job_failures={}",
                 self.start_terrain_view.is_some(),
+                start_horizon.configured_levels,
+                start_horizon.finest_sample_spacing,
+                start_horizon.textures_enabled,
+                start_horizon.fixed_resident_bytes,
+                start_horizon.vertex_count,
+                start_horizon.tree_proxy_vertex_count,
                 start_horizon.target_ready,
                 start_horizon.ready_slots,
                 start_horizon.exact_column_count,
@@ -5324,6 +5344,12 @@ mod android {
                 start_horizon.vegetation_submitted_jobs,
                 start_horizon.vegetation_completed_jobs,
                 self.latest_terrain_view.is_some(),
+                latest_horizon.configured_levels,
+                latest_horizon.finest_sample_spacing,
+                latest_horizon.textures_enabled,
+                latest_horizon.fixed_resident_bytes,
+                latest_horizon.vertex_count,
+                latest_horizon.tree_proxy_vertex_count,
                 latest_horizon.target_ready,
                 latest_horizon.ready_slots,
                 latest_horizon.exact_column_count,

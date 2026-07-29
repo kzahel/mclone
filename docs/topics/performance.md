@@ -148,6 +148,25 @@ GPU from `7.052ms` to `9.244ms` and app work from `14.384ms` to `17.053ms`.
 Dual per-eye remains the default; all three live modes remain available for
 future optimization without retaining an inactive target family.
 
+Tactical
+[`282`](../tactical/282-quest-procedural-horizon-quality-scaling.md) adds a
+fixed synthetic-stereo altitude lane so the physical headset's resting pose
+cannot hide the horizon. The release Quest 3 RD5 actor-skipped exact-only row
+measures `3.383/3.723ms` average/p95 app work and `0.900ms` app GPU. Two
+full `10/1` repeats measure `16.864–17.102ms` average,
+`17.992–18.028ms` p95, `9.984–10.503ms` app GPU, and
+`98.6–100%` over-period. They draw 34–35 terrain tiles and 523 proxy trees.
+This more exposed stress view explains why the earlier headset-down captures
+understated the altitude cost; it does not replace moving product lanes.
+
+The quality matrix rejects several tempting but ineffective fixes. Atlas
+sampling off, high fixed foveation, classic fog, a 32K cap, and render scale
+`0.75` are neutral or worse. Eight levels save `24.6 MiB` but only about
+`0.9ms`; six levels already recover full GPU cost. Four levels with trees off
+holds 72 Hz at `12.833/13.387ms`, `0.1%` over-period, `7.548ms` app GPU, and
+`49.2 MiB`, but inspected pixels lose distant water/mountains and all proxy
+vegetation. It is an explicit performance tier, not a default.
+
 ## High-Priority Known Performance Issues
 
 This is the first pickup list for measured, broadly applicable performance
@@ -325,6 +344,34 @@ Useful references are Tactical
 Tactical [`179`](../tactical/179-composable-world-presentation-and-live-preview-actors.md),
 [`compiled-figure-rendering.md`](compiled-figure-rendering.md), and
 [`../entity-architecture.md`](../entity-architecture.md).
+
+### HP-2: Reuse Procedural-Horizon Vertex Work
+
+**Priority: immediate. Status: attributed; indexed-grid and proxy-tree
+submission experiments pending. Scope: shared `mclone-terrain-view` rendering,
+not Quest-only policy.**
+
+The accepted horizon currently uses a non-indexed 64-by-64-cell grid. Each
+visible tile invokes the vertex shader `64 * 64 * 6 = 24,576` times. Repeated
+triangle corners redo semantic-buffer selection, stitched height and neighbour
+height reads, normal/lighting work, and projection. Atlas-off, foveation, and
+render-scale controls do not materially change app GPU, while the one-level
+floor drops it from about `10ms` to `1.832ms`. This makes repeated
+topology/vertex work the first no-quality-loss hypothesis.
+
+Use one shared indexed grid with 24,576 indices and 4,225 logical vertices per
+tile, retaining stride-one topology and all stitch/normal contracts. The
+post-transform cache can theoretically reduce expensive vertex invocations by
+about `5.8x`. Require byte- or pixel-equivalent native stereo evidence and a
+matched fixed-pose Quest A/B before promotion.
+
+Proxy vegetation is independently CPU-heavy. The full view issues 32 visible
+tree tile uniform/bind/buffer/draw sequences per eye. Turning trees off reduces
+thread CPU from `7.3–7.6ms` to `4.697ms` and app GPU to `9.636ms`, with
+unchanged `123.0 MiB` fixed slot residency. After the indexed terrain result,
+pack absolute proxy-tree facts into one visible instance stream or one stream
+per level so tree placement/animation independence survives while submission
+count collapses.
 
 ## Current Baseline
 

@@ -332,6 +332,8 @@ pub struct TerrainHorizonPresentation {
     pub camera: TerrainPreviewCamera,
     pub target_y: f32,
     pub fog: mclone_render::fog::RenderFog,
+    pub textures_enabled: bool,
+    pub max_distance_blocks: Option<f32>,
     render_view_override: Option<mclone_render::chunk::ChunkRenderView>,
     multiview_render_view_override: Option<[mclone_render::chunk::ChunkRenderView; 2]>,
 }
@@ -354,6 +356,8 @@ impl TerrainHorizonPresentation {
             camera,
             target_y: terrain_horizon_orbit_target_y(),
             fog: mclone_render::fog::RenderFog::none(),
+            textures_enabled: true,
+            max_distance_blocks: None,
             render_view_override: None,
             multiview_render_view_override: None,
         };
@@ -405,6 +409,24 @@ impl TerrainHorizonPresentation {
     pub fn with_fog(mut self, fog: mclone_render::fog::RenderFog) -> Self {
         self.fog = fog;
         self
+    }
+
+    pub const fn with_textures_enabled(mut self, enabled: bool) -> Self {
+        self.textures_enabled = enabled;
+        self
+    }
+
+    pub fn with_max_distance_blocks(
+        mut self,
+        max_distance_blocks: Option<f32>,
+    ) -> Result<Self, String> {
+        if max_distance_blocks.is_some_and(|distance| !distance.is_finite() || distance <= 0.0) {
+            return Err(
+                "terrain horizon maximum render distance must be finite and positive".to_owned(),
+            );
+        }
+        self.max_distance_blocks = max_distance_blocks;
+        Ok(self)
     }
 
     fn uniform_facts(self) -> Result<TerrainPreviewUniformPresentation, String> {
@@ -1799,6 +1821,30 @@ mod tests {
             (raised_view.camera_position.y - default_view.camera_position.y - target_delta).abs()
                 < 1.0e-5
         );
+    }
+
+    #[test]
+    fn horizon_quality_presentation_defaults_and_distance_are_validated() {
+        let baseline = TerrainHorizonPresentation::new(
+            8.0,
+            -300.0,
+            1_024.0,
+            1_024.0,
+            TerrainPreviewView::ThreeDimensional,
+            TerrainPreviewCamera::default(),
+        )
+        .unwrap();
+        assert!(baseline.textures_enabled);
+        assert_eq!(baseline.max_distance_blocks, None);
+
+        let reduced = baseline
+            .with_textures_enabled(false)
+            .with_max_distance_blocks(Some(32_768.0))
+            .unwrap();
+        assert!(!reduced.textures_enabled);
+        assert_eq!(reduced.max_distance_blocks, Some(32_768.0));
+        assert!(baseline.with_max_distance_blocks(Some(f32::NAN)).is_err());
+        assert!(baseline.with_max_distance_blocks(Some(0.0)).is_err());
     }
 
     #[test]

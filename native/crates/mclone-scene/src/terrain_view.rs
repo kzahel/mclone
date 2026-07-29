@@ -4,6 +4,7 @@ use anyhow::{Context, Result, bail};
 use mclone_app_runtime::frame_render::{TerrainBackdropRenderContext, TerrainBackdropRenderer};
 use mclone_app_runtime::host_mode::SingleViewHostMode;
 use mclone_app_runtime::render_asset_data::TexturedMeshAssets;
+use mclone_app_runtime::startup_args::TerrainLodSettings;
 use mclone_core::{BlockStateId, ChunkPos, HorizontalTopology};
 use mclone_render::color_profile::RenderColorProfile;
 use mclone_terrain_view::{
@@ -46,6 +47,9 @@ pub struct SceneTerrainViewDiagnostics {
     pub exact_column_count: u32,
     pub exact_center_ready: bool,
     pub last_frame_revision: u64,
+    pub configured_levels: u32,
+    pub finest_sample_spacing: u32,
+    pub textures_enabled: bool,
     pub ready_slots: u32,
     pub drawn_levels: u32,
     pub drawn_tiles: u32,
@@ -63,6 +67,9 @@ pub struct SceneTerrainViewDiagnostics {
     pub vegetation_completed_jobs: u64,
     pub vegetation_transport_failures: u64,
     pub vegetation_job_failures: u64,
+    pub vertex_count: u32,
+    pub tree_proxy_vertex_count: u32,
+    pub fixed_resident_bytes: u64,
 }
 
 pub(crate) struct SceneTerrainViewState {
@@ -73,6 +80,7 @@ pub(crate) struct SceneTerrainViewState {
     ready_columns: BTreeSet<ChunkPos>,
     coverage_generation: u64,
     anchor: [f64; 2],
+    lod: TerrainLodSettings,
     diagnostics: SceneTerrainViewDiagnostics,
 }
 
@@ -86,8 +94,10 @@ impl SceneTerrainViewState {
         world: WorldInstanceId,
         seed: i64,
         topology: HorizontalTopology,
+        lod: TerrainLodSettings,
         vegetation_executor: Option<Box<dyn TerrainVegetationExecutor>>,
     ) -> Result<Self> {
+        let lod = lod.validated()?;
         let source = live_source(world, seed, topology)?;
         let coverage_generation = 1;
         let coverage = ExactPaintedCoverageSnapshot::new(
@@ -113,9 +123,9 @@ impl SceneTerrainViewState {
                 width: 1,
                 height: 1,
                 source,
-                clipmap: scene_terrain_clipmap_config(),
+                clipmap: scene_terrain_clipmap_config(lod)?,
                 render_cell_stride: scene_terrain_render_cell_stride(),
-                vegetation_enabled,
+                vegetation_enabled: lod.trees_enabled && vegetation_enabled,
                 color_profile,
             },
             TerrainPreviewMaterialAtlas {
@@ -137,9 +147,13 @@ impl SceneTerrainViewState {
             ready_columns: BTreeSet::new(),
             coverage_generation,
             anchor: [0.0, 0.0],
+            lod,
             diagnostics: SceneTerrainViewDiagnostics {
                 source_generation: source.generation(),
                 coverage_generation,
+                configured_levels: lod.level_count,
+                finest_sample_spacing: lod.base_sample_spacing,
+                textures_enabled: lod.textures_enabled,
                 ..Default::default()
             },
         })
@@ -204,6 +218,10 @@ impl SceneTerrainViewState {
         self.diagnostics
     }
 
+    pub(crate) const fn lod(&self) -> TerrainLodSettings {
+        self.lod
+    }
+
     pub(crate) fn shutdown(&mut self) {
         self.engine.shutdown();
     }
@@ -230,7 +248,11 @@ impl SceneTerrainViewState {
             TerrainPreviewCamera::default(),
         )
         .and_then(|presentation| presentation.with_multiview_render_views(render_views))
+        .and_then(|presentation| {
+            presentation.with_max_distance_blocks(self.lod.max_distance_blocks)
+        })
         .map_err(anyhow::Error::msg)?
+        .with_textures_enabled(self.lod.textures_enabled)
         .with_fog(fog);
         let stats = self
             .engine
@@ -260,10 +282,16 @@ impl SceneTerrainViewState {
 pub(crate) fn scene_terrain_projection_far_distance(
     mode: mclone_app_runtime::startup_args::TerrainPresentationMode,
     ordinary_far_distance: f32,
+    lod: TerrainLodSettings,
 ) -> f32 {
     if mode == mclone_app_runtime::startup_args::TerrainPresentationMode::Composed {
-        ordinary_far_distance
-            .max(scene_terrain_clipmap_config().conservative_view_distance_blocks())
+        let clipmap_distance = scene_terrain_clipmap_config(lod)
+            .map(|config| config.conservative_view_distance_blocks())
+            .unwrap_or(ordinary_far_distance);
+        ordinary_far_distance.max(
+            lod.max_distance_blocks
+                .map_or(clipmap_distance, |distance| distance.min(clipmap_distance)),
+        )
     } else {
         ordinary_far_distance
     }
@@ -297,6 +325,7 @@ impl McloneSceneHost {
         scene_terrain_projection_far_distance(
             self.effective_terrain_presentation_mode(),
             ordinary_far_distance,
+            self.active_world.scene.startup.terrain_lod,
         )
     }
 
@@ -340,14 +369,25 @@ impl McloneSceneHost {
                 runtime.client().topology()
             });
         let ready_columns = self.active_world.draw.traversal_ready_columns_snapshot();
+        let lod = self.active_world.scene.startup.terrain_lod.validated()?;
+        if self
+            .terrain_view
+            .as_ref()
+            .is_some_and(|terrain_view| terrain_view.lod() != lod)
+        {
+            self.reset_terrain_view();
+        }
         if self.terrain_view.is_none() {
-            let vegetation_executor = self
-                .terrain_vegetation_executor_factory
-                .as_ref()
-                .map(|factory| factory())
-                .transpose()
-                .map_err(anyhow::Error::msg)
-                .context("construct scene terrain vegetation executor")?;
+            let vegetation_executor = if lod.trees_enabled {
+                self.terrain_vegetation_executor_factory
+                    .as_ref()
+                    .map(|factory| factory())
+                    .transpose()
+                    .map_err(anyhow::Error::msg)
+                    .context("construct scene terrain vegetation executor")?
+            } else {
+                None
+            };
             self.terrain_view = Some(SceneTerrainViewState::new(
                 device,
                 queue,
@@ -357,6 +397,7 @@ impl McloneSceneHost {
                 world,
                 seed,
                 topology,
+                lod,
                 vegetation_executor,
             )?);
         }
@@ -401,7 +442,11 @@ impl TerrainBackdropRenderer for SceneTerrainViewState {
             TerrainPreviewCamera::default(),
         )
         .and_then(|presentation| presentation.with_render_view(context.render_view))
+        .and_then(|presentation| {
+            presentation.with_max_distance_blocks(self.lod.max_distance_blocks)
+        })
         .map_err(anyhow::Error::msg)?
+        .with_textures_enabled(self.lod.textures_enabled)
         .with_fog(context.fog);
         let stats = self
             .engine
@@ -452,6 +497,9 @@ impl SceneTerrainViewState {
         self.diagnostics.vegetation_transport_failures =
             stats.vegetation_service.transport_failures;
         self.diagnostics.vegetation_job_failures = stats.vegetation_service.job_failures;
+        self.diagnostics.vertex_count = stats.vertex_count;
+        self.diagnostics.tree_proxy_vertex_count = stats.tree_proxy_vertex_count;
+        self.diagnostics.fixed_resident_bytes = stats.fixed_resident_bytes;
     }
 }
 
@@ -459,8 +507,14 @@ const fn scene_terrain_render_cell_stride() -> u32 {
     1
 }
 
-fn scene_terrain_clipmap_config() -> TerrainClipmapConfig {
-    TerrainClipmapConfig::default()
+fn scene_terrain_clipmap_config(lod: TerrainLodSettings) -> Result<TerrainClipmapConfig> {
+    TerrainClipmapConfig {
+        level_count: lod.level_count,
+        tiles_per_axis: TerrainClipmapConfig::default().tiles_per_axis,
+        base_sample_spacing: lod.base_sample_spacing,
+    }
+    .validate()
+    .map_err(anyhow::Error::msg)
 }
 
 fn live_source(
@@ -540,12 +594,40 @@ mod tests {
         use mclone_app_runtime::startup_args::TerrainPresentationMode;
 
         assert_eq!(
-            scene_terrain_projection_far_distance(TerrainPresentationMode::ExactOnly, 1_084.0),
+            scene_terrain_projection_far_distance(
+                TerrainPresentationMode::ExactOnly,
+                1_084.0,
+                TerrainLodSettings::default(),
+            ),
             1_084.0
         );
         assert!(
-            scene_terrain_projection_far_distance(TerrainPresentationMode::Composed, 1_084.0)
-                > 139_000.0
+            scene_terrain_projection_far_distance(
+                TerrainPresentationMode::Composed,
+                1_084.0,
+                TerrainLodSettings::default(),
+            ) > 139_000.0
+        );
+        assert_eq!(
+            scene_terrain_projection_far_distance(
+                TerrainPresentationMode::Composed,
+                1_084.0,
+                TerrainLodSettings {
+                    max_distance_blocks: Some(32_768.0),
+                    ..TerrainLodSettings::default()
+                },
+            ),
+            32_768.0
+        );
+        assert!(
+            scene_terrain_projection_far_distance(
+                TerrainPresentationMode::Composed,
+                1_084.0,
+                TerrainLodSettings {
+                    level_count: 8,
+                    ..TerrainLodSettings::default()
+                },
+            ) < 40_000.0
         );
     }
 }

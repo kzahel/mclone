@@ -73,6 +73,7 @@ const TERRAIN_PREVIEW_TREE_INSTANCE_BYTES: u64 =
     (TERRAIN_PREVIEW_TREE_INSTANCE_FLOATS * size_of::<f32>()) as u64;
 const TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE: u32 = 108;
 const TERRAIN_HORIZON_NORMAL_HALO_RADIUS: u32 = 2;
+const TERRAIN_HORIZON_DISABLE_TEXTURES: u32 = 1 << 26;
 const TERRAIN_HORIZON_NORMAL_EDGE_WEST: u32 = 1 << 27;
 const TERRAIN_HORIZON_NORMAL_EDGE_EAST: u32 = 1 << 28;
 const TERRAIN_HORIZON_NORMAL_EDGE_NORTH: u32 = 1 << 29;
@@ -3277,6 +3278,7 @@ impl TerrainHorizonRenderer {
                     if multiview { 0b11 } else { 0b01 },
                     render_view_overrides,
                     presentation.fog,
+                    presentation.textures_enabled,
                 ),
             );
             {
@@ -3352,10 +3354,17 @@ impl TerrainHorizonRenderer {
         self.refresh_authoritative_tree_ownership(device, queue)?;
 
         let terrain_levels = self.admission.terrain_presentations();
+        let maximum_distance = match (
+            presentation.max_distance_blocks,
+            presentation.fog.far_cull_distance(),
+        ) {
+            (Some(configured), Some(fog)) => Some(configured.min(fog)),
+            (Some(configured), None) => Some(configured),
+            (None, Some(fog)) => Some(fog),
+            (None, None) => None,
+        };
         let far_culls = render_view_overrides.map(|view| {
-            presentation
-                .fog
-                .far_cull_distance()
+            maximum_distance
                 .zip(view)
                 .map(|(distance, view)| (distance, view.camera_position))
         });
@@ -3419,6 +3428,7 @@ impl TerrainHorizonRenderer {
                         view_mask,
                         render_view_overrides,
                         presentation.fog,
+                        presentation.textures_enabled,
                     ),
                 );
             }
@@ -3468,6 +3478,7 @@ impl TerrainHorizonRenderer {
                         view_mask,
                         render_view_overrides,
                         presentation.fog,
+                        presentation.textures_enabled,
                     ),
                 );
             }
@@ -3979,6 +3990,7 @@ fn terrain_horizon_uniform_bytes(
     view_mask: u32,
     render_view_overrides: [Option<mclone_render::chunk::ChunkRenderView>; 2],
     fog: mclone_render::fog::RenderFog,
+    textures_enabled: bool,
 ) -> Vec<u8> {
     debug_assert_eq!(
         normal_edge_flags
@@ -4003,11 +4015,14 @@ fn terrain_horizon_uniform_bytes(
     let flag_bytes = bytes
         .get_mut(CONTENT_STAGE_FLAGS_W_OFFSET..CONTENT_STAGE_FLAGS_W_OFFSET + 4)
         .expect("terrain preview uniform content flags remain present");
-    let flags = u32::from_le_bytes(
+    let mut flags = u32::from_le_bytes(
         flag_bytes
             .try_into()
             .expect("terrain preview uniform flag word remains four bytes"),
     ) | normal_edge_flags;
+    if !textures_enabled {
+        flags |= TERRAIN_HORIZON_DISABLE_TEXTURES;
+    }
     flag_bytes.copy_from_slice(&flags.to_le_bytes());
     const FOG_CAMERA_OFFSET: usize = 14 * 16;
     let camera = render_view_overrides[0].map_or(glam::Vec3::ZERO, |view| view.camera_position);
@@ -4689,6 +4704,11 @@ mod tests {
         assert!(shader.contains("west_or_east && (rendered_z & 1) != 0"));
         assert!(shader.contains("north_or_south && (rendered_x & 1) != 0"));
         assert!(shader.contains("stitched_height + 1.0"));
+        assert!(shader.contains("TERRAIN_HORIZON_DISABLE_TEXTURES"));
+        assert!(shader.contains(
+            "input.material < 256u\n        && (params.content_stage_flags.w & \
+                 TERRAIN_HORIZON_DISABLE_TEXTURES) == 0u"
+        ));
         assert_eq!(
             shader
                 .matches("let left = terrain_horizon_geometry_height(")

@@ -38,6 +38,7 @@ const TERRAIN_HORIZON_NORMAL_EDGE_WEST: u32 = 0x08000000u;
 const TERRAIN_HORIZON_NORMAL_EDGE_EAST: u32 = 0x10000000u;
 const TERRAIN_HORIZON_NORMAL_EDGE_NORTH: u32 = 0x20000000u;
 const TERRAIN_HORIZON_NORMAL_EDGE_SOUTH: u32 = 0x40000000u;
+const TERRAIN_HORIZON_DISABLE_TEXTURES: u32 = 0x04000000u;
 override terrain_sample_halo_radius: u32 = 0u;
 override terrain_render_cell_stride: u32 = 1u;
 
@@ -868,7 +869,9 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
         && steep_mountain_face && grass_family {
         color = vec3<f32>(0.48, 0.49, 0.47) * input.light;
     }
-    if input.textured != 0u && input.material < 256u {
+    if input.textured != 0u
+        && input.material < 256u
+        && (params.content_stage_flags.w & TERRAIN_HORIZON_DISABLE_TEXTURES) == 0u {
         let sprite = material_uvs.values[input.material];
         let sprite_size = sprite.zw - sprite.xy;
         let local_uv = fract(input.world_xz);

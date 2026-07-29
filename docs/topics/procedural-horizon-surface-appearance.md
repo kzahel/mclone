@@ -244,6 +244,22 @@ not isolate fragment-GPU duration; a later performance-instrumentation slice
 should add portable timestamp queries where supported and a bounded fallback
 measurement elsewhere.
 
+Tactical
+[`282`](../tactical/282-quest-procedural-horizon-quality-scaling.md) adds a
+clean atlas-only control to the live scene renderer. Disabling it skips
+`textureSampleGrad` but retains biome/material color, approximate lighting,
+river/pool water, vegetation cover, proxy trees, and the resident atlas
+binding. Inspected native pixels confirm those boundaries.
+
+At a fixed elevated Quest 3 pose, full textures on/off measured
+`17.102/16.706ms` average app work and `9.984/9.988ms` Meta app GPU. Drawn
+levels, terrain tiles, vertices, and 523 proxy trees match. Atlas lookup is
+therefore not a useful standalone quality tier or the current GPU target.
+High fixed foveation and render scale `0.75` are also neutral at the same
+full-quality topology. The evidence points first to repeated non-indexed
+terrain vertex work; do not simplify accepted water, biome, or lighting
+appearance before testing the indexed-grid experiment.
+
 ## Pixel Evidence
 
 A matched seed `-98765`, center `(-400, 1152)`, 2,048-block map capture was
@@ -274,17 +290,19 @@ remain under `/tmp` by policy.
 
 ## Known Gaps and Recommended Next Work
 
-1. Load the active pack's biome colormaps and compare reference 5x5 grass
+1. Preserve the atlas-on default and defer any broader simple-shading tier
+   until the indexed-grid experiment has isolated the vertex cost.
+2. Load the active pack's biome colormaps and compare reference 5x5 grass
    blending against a cheaper LOD footprint approximation.
-2. Add footprint-aware material coverage so very coarse cells can represent a
+3. Add footprint-aware material coverage so very coarse cells can represent a
    stable mixture or dominant material rather than one flat point id.
-3. Give procedural water a separate flat geometry/elevation contract if the
+4. Give procedural water a separate flat geometry/elevation contract if the
    heightfield overlay produces sloped rivers or ponds at grazing angles.
-4. Decide whether decoration lakes receive deterministic multiscale summaries
+5. Decide whether decoration lakes receive deterministic multiscale summaries
    or deliberately remain exact-range-only.
-5. Add measured time-of-day/sky-light and water-response experiments through
+6. Add measured time-of-day/sky-light and water-response experiments through
    shared per-view/multiview-aware lighting contracts.
-6. Add renderer GPU timing before increasing atlas samples, biome blending, or
+7. Add renderer GPU timing before increasing atlas samples, biome blending, or
    water shading complexity.
 
 ## Code and Documentation Map
