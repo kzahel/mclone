@@ -117,15 +117,22 @@ and `32fcffaf` subsequently instanced compatible prepared figures. The
 isolated lane improves ten cows by `15.9x` versus legacy and 1,000 animated
 cows from `9.184ms` to `1.939ms` versus the non-instanced prepared path.
 
-The physical Quest gate is now complete and fails the product target. In the
-same 45-second dual-per-eye RD5 composed orbit, ten actors measured
-`14.384/17.507ms` average/p95 app work, `8.523ms` average thread CPU, and
-`7.052ms` app GPU. Skipping actors measured `5.954/8.864ms`, `3.340ms`, and
-`2.847ms`, respectively, with zero over-period frames. The current prepared
-build therefore still attributes `8.430ms` app work, `5.183ms` thread CPU, and
-`4.205ms` reported app GPU to this actor-enabled workload. Actor route/stage
-and GPU-pass instrumentation now precede the previously ordered sparse upload,
-GPU palette, and LOD experiments.
+The first post-instancing Quest actor control was invalid: its
+`5.954/8.864ms` actor-skipped row had no procedural horizon or proxy trees, so
+it was not the same scene minus actors. The corrected 45-second composed
+control measures `14.485/18.137ms` average/p95 app work, `8.316/9.679ms`
+thread CPU, and `6.684ms` app GPU. The ten-actor row measures
+`14.384/17.507ms`, `8.523/9.729ms`, and `7.052ms`, respectively. That is
+`-0.101ms` average app work, `+0.207ms` average thread CPU, and `+0.368ms`
+reported app GPU: a sub-millisecond actor signal dominated by single-run
+variance, not the previously claimed `8.430ms` regression.
+
+The explicit fog/LOD matrix now identifies the binding feature. With actors
+skipped, RD5 exact Off/Natural measures `4.771/4.943ms` average app work,
+while composed Off/Natural measures `14.067/14.345ms`. Natural fog adds only
+`0.172–0.278ms`; composed terrain adds `9.296–9.402ms`, about `4.96ms` thread
+CPU and `3.4–4.0ms` reported app GPU. The procedural horizon, not fog or ten
+prepared cows, is the current RD5 target.
 
 The full execution and exception disposition are in
 [`chunk-lighting-admission-and-backpressure.md`](chunk-lighting-admission-and-backpressure.md).
@@ -200,13 +207,13 @@ offscreen host to bounded live mode, changed desktop startup report replay to
 one final publication, and made the flat Android pacing probe restore bounded
 live accounting after its one on-demand exact report.
 
-### HP-1: Split Actor Pose Updates From Whole-Mesh Rebuilds
+### HP-1: Extend Prepared Actor Scaling
 
-**Priority: immediate. Status: stable entity figures are capability-routed and
-per-figure instanced as of 2026-07-28; the 2026-07-29 physical Quest gate
-still attributes a release-blocking CPU/GPU cost to ten actors. Scope: general
-actor rendering, not embedded worlds. CPU-baked fallback cleanup and prepared
-draw submission are no longer cow-path blockers.**
+**Priority: conditional follow-up. Status: stable entity figures are
+capability-routed and per-figure instanced as of 2026-07-28; the corrected
+2026-07-29 physical Quest control finds no release-blocking ten-actor cost.
+Scope: general actor rendering, not embedded worlds. CPU-baked fallback
+cleanup and prepared draw submission are no longer cow-path blockers.**
 
 Tactical 131 already fixed the old per-eye/per-frame GPU allocation defect.
 `ActorMeshCache` now owns reusable CPU scratch plus persistent, grow-only
@@ -231,8 +238,8 @@ queue growth, or feature-off regression. The risk is proportional CPU and
 upload work as visible actor count, animation cadence, browser load, or XR
 refresh rate grows.
 
-Physical Quest attribution now makes that risk release-relevant. In the same
-LOD-on RD5 orbit, suppressing ten actors reduced average app work from
+Pre-fix physical Quest attribution made that risk release-relevant. In the
+same LOD-on RD5 orbit, suppressing ten actors reduced average app work from
 `12.252ms` to `10.723ms`, p95 from `15.151ms` to `12.889ms`, and average
 thread CPU from `9.363ms` to `8.258ms`. The no-actor row passes the main p95
 and over-period limits; the normal-actor row does not. This proves material
@@ -303,12 +310,13 @@ are the next distinct high-count levers, not further draw-call cleanup.
 
 [`actor-rendering-performance.md`](actor-rendering-performance.md) now owns the
 actor-specific memory model, benchmark controls, ordered future work, and
-acceptance criteria. Its current order is Quest route/stage and actor-pass GPU
-attribution, measured hybrid sparse/dense bucket uploads, capability-gated GPU
-palette expansion, projected-size actor LOD, and only then bounded CPU-baked
-fallback topology reuse. Update that topic rather than adding another actor
-TODO list here; this section retains only the cross-system priority and concise
-evidence.
+acceptance criteria. Its current order is measured hybrid sparse/dense bucket
+uploads, capability-gated GPU palette expansion, projected-size actor LOD, and
+only then bounded CPU-baked fallback topology reuse. Quest route/stage and
+actor-pass GPU counters remain useful diagnostic hardening, but no longer
+precede active procedural-horizon work. Update that topic rather than adding
+another actor TODO list here; this section retains only the cross-system
+priority and concise evidence.
 
 Preserve Tactical 179's ownership contract: immutable atlas/figure/pipeline
 resources may be shared, but mutable actor caches remain per drawable world.

@@ -109,6 +109,64 @@ force-stops the app and sleeps the headset during cleanup.
 
 ## Records
 
+### 2026-07-29 - RD5 Exact/Composed Fog Matrix
+
+Benchmarked runtime commit: `afad9ff6`. The four 45-second rows were captured
+from the worktree immediately before that commit. The only post-capture runtime
+adjustment affects how a persisted preference document supplies non-mode fog
+controls; these transient rows have no preference storage and execute the same
+path as the commit.
+
+All rows use physical Quest 3 `2G0YC1ZF93041Z`, Android API 34, Oculus OpenXR,
+72 Hz / `13.889ms`, `1680x1760` per eye, render scale 1, foveation off,
+per-eye frame overlap, local transient `mclone-overworld-v1`, seed `12345`,
+render distance 5, actors skipped, one render-compile worker / four pending
+jobs, adaptive publication, and bounded completion/upload/accept budgets
+`2/16/64`. The settled-orbit order was exact Off, composed Natural, exact
+Natural, composed Off. Natural uses its default controls, including
+`32,768`-block visibility, `0.98` maximum opacity, and Far Cull Off.
+
+| Terrain / fog | FPS | App avg / p95 | CPU avg / p95 | Blocked avg | App GPU | Over-period | Horizon tiles / trees |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| exact / Off | `72.01` | `4.771 / 5.416ms` | `3.413 / 3.967ms` | `1.358ms` | `2.534ms` | `0.0%` | `0 / 0` |
+| exact / Natural | `72.01` | `4.943 / 5.560ms` | `3.367 / 3.882ms` | `1.576ms` | `2.639ms` | `0.0%` | `0 / 0` |
+| composed / Off | `66.19` | `14.067 / 17.781ms` | `8.368 / 9.736ms` | `5.699ms` | `5.939ms` | `40.7%` | `34 / 523` |
+| composed / Natural | `66.35` | `14.345 / 17.818ms` | `8.347 / 9.513ms` | `5.999ms` | `6.595ms` | `43.2%` | `34 / 523` |
+
+Matched deltas:
+
+| Change | App avg / p95 | CPU avg / p95 | Blocked avg | App GPU | Over-period |
+|---|---:|---:|---:|---:|---:|
+| Natural fog, exact | `+0.172 / +0.144ms` | `-0.046 / -0.085ms` | `+0.218ms` | `+0.105ms` | `+0.0pp` |
+| Natural fog, composed | `+0.278 / +0.037ms` | `-0.021 / -0.223ms` | `+0.300ms` | `+0.656ms` | `+2.5pp` |
+| composed LOD, fog Off | `+9.296 / +12.365ms` | `+4.955 / +5.769ms` | `+4.341ms` | `+3.405ms` | `+40.7pp` |
+| composed LOD, Natural | `+9.402 / +12.258ms` | `+4.980 / +5.631ms` | `+4.423ms` | `+3.956ms` | `+43.2pp` |
+
+Exact section/index counts and publication work match in every row. Both
+composed rows start target-ready with 160 resident slots, 34 drawn terrain
+tiles, and 523 drawn proxy-tree instances. Natural atmosphere adds less than
+`0.3ms` average app work in either terrain mode; its one-shot Meta GPU delta
+is larger in composed mode but needs alternating repeats before treating
+`0.656ms` as a precise shader cost. The procedural horizon is the dominant
+regression: about `+9.35ms` app work, `+4.97ms` thread CPU, and
+`+3.4–4.0ms` reported app GPU.
+
+The earlier `5.954ms` actor-skipped control was not a composed row: it had no
+procedural horizon or proxy trees. It cannot attribute the difference from
+the ten-actor composed row to actors. A corrected matched actor-skipped
+composed control measured `14.485/18.137ms` app average/p95,
+`8.316/9.679ms` thread CPU, and `6.684ms` app GPU, making the ten-actor delta
+sub-millisecond and dominated by single-run variance.
+
+Raw receipts:
+
+```text
+/tmp/mclone-rd5-exact-fog-off.txt
+/tmp/mclone-rd5-exact-fog-natural.txt
+/tmp/mclone-rd5-composed-fog-off.txt
+/tmp/mclone-rd5-composed-fog-natural.txt
+```
+
 ### 2026-07-28 - Procedural Horizon RD5 Performance And Travel
 
 Baseline instrumentation commit: `770ebe89`. Culling runtime commit:

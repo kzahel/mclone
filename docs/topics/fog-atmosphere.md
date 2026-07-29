@@ -6,8 +6,9 @@ Status: active implementation. The first evaluation slice is defined below:
 one shared Fog submenu, persisted experimental controls, linear, exponential,
 and height-aware distance atmosphere, an explicit Off baseline, one
 coverage-edge guard, matching exact/procedural presentation, conservative far
-culling, and cross-platform rendered/performance evidence. The player will
-evaluate the modes before one becomes a product default.
+culling, and cross-platform rendered/performance evidence. The first physical
+Quest exact/composed Off/Natural matrix is complete; broader modes, Far Cull,
+platforms, and viewpoints remain before one mode becomes a product default.
 
 ## Scope
 
@@ -314,6 +315,11 @@ The first evaluation pass landed on 2026-07-28:
   choices, custom channels, visibility, linear onset, coverage guard, ground
   shaping, maximum opacity, exponential-squared, far cull, and weather policy.
 - Settings normalize and persist through the host-neutral graphics document.
+- Launch-only `--fog-mode off|classic|natural|ground-haze` and browser
+  `fogMode` overrides permit matched transient benchmarks without mutating the
+  stored preference document. The selected mode overrides only that field;
+  stored visibility, color, guard, opacity, cull, and weather controls remain
+  intact.
 - One renderer-owned WGSL function evaluates linear, homogeneous
   exponential, exponential-squared, and height-shaped ground haze for chunks,
   grass, runtime and prepared actors, procedural terrain, and tree proxies.
@@ -341,13 +347,33 @@ Validated evidence:
   output;
 - `/tmp/mclone-fog-probe.png`, inspected aggressive custom-color low-visibility
   output across exact terrain, procedural hills, and procedural tree proxies;
-  and
-- `/tmp/mclone-xr-emulation.png`, inspected distinct left/right output.
+- `/tmp/mclone-xr-emulation.png`, inspected distinct left/right output; and
+- `/tmp/mclone-rd5-composed-fog-off.png`, inspected physical Quest 3 stereo
+  output from the composed/off row with both eyes rendering nearby terrain
+  correctly and no black frame or stereo corruption.
 
-No matched performance conclusion has been made. Existing section/tile draw
-counts make Far Cull observable, but the decision gate still requires matched
-timing with identical settings and geometry on representative desktop, mobile,
-browser, and XR targets.
+Commit `afad9ff6` adds the launch override and closes the first matched
+physical Quest subset. Four 45-second RD5 settled orbits used actors skipped,
+identical exact geometry/publication work, and Far Cull Off:
+
+| Terrain / fog | App avg / p95 | Thread CPU avg / p95 | App GPU | Over-period |
+|---|---:|---:|---:|---:|
+| exact / Off | `4.771 / 5.416ms` | `3.413 / 3.967ms` | `2.534ms` | `0.0%` |
+| exact / Natural | `4.943 / 5.560ms` | `3.367 / 3.882ms` | `2.639ms` | `0.0%` |
+| composed / Off | `14.067 / 17.781ms` | `8.368 / 9.736ms` | `5.939ms` | `40.7%` |
+| composed / Natural | `14.345 / 17.818ms` | `8.347 / 9.513ms` | `6.595ms` | `43.2%` |
+
+Natural adds `0.172ms` average app work on exact terrain and `0.278ms` on
+composed terrain. CPU is unchanged within run variance. The single Meta GPU
+sample moves by `0.105ms` and `0.656ms`, respectively; alternate before using
+the latter as a precise shader-cost estimate. The procedural horizon adds
+roughly `9.35ms` app work and is the dominant current problem. Optimizing or
+disabling Natural fog cannot recover the composed RD5 budget.
+
+Existing section/tile draw counts make Far Cull observable, but the remaining
+decision gate still requires matched Classic/Ground Haze and Far Cull rows,
+representative desktop/mobile/browser targets, more viewpoints, and
+alternating repeats where sub-millisecond differences affect a decision.
 
 ## Validation Matrix
 

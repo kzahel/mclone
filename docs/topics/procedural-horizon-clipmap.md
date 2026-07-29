@@ -224,6 +224,16 @@ two-layer renderer and its alternating Quest comparison.
 Canonical exact generation and live authoritative render sections remain
 different truth-source adapters.
 
+The 2026-07-29 explicit actor-skipped fog/LOD matrix removes the later actor
+attribution confusion. At RD5, exact Off/Natural measures
+`4.771/4.943ms` average app work; composed Off/Natural measures
+`14.067/14.345ms`. Composed presentation therefore adds
+`9.296–9.402ms` average app work, about `4.96ms` thread CPU, and
+`3.4–4.0ms` reported app GPU. Natural fog adds only `0.172–0.278ms`.
+Both composed rows start target-ready with 160 slots, 34 drawn terrain tiles,
+and 523 drawn proxy trees. The horizon itself is the current RD5 optimization
+target; fog and ten prepared actors do not explain the regression.
+
 That corrective review accepted one additional live-source limitation. The
 detached canonical renderer separates exact natural-tree meshes and enforces
 whole-record XOR. The game retains natural tree blocks inside ordinary
