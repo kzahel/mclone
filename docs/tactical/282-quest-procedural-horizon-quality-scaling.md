@@ -186,6 +186,10 @@ or fragment resolution.
 
 ## Interpretation And Next Optimization
 
+Follow-up Tactical
+[`283`](283-procedural-horizon-geometry-and-submission-reuse.md) owns the
+implementation and decision sequence recorded below.
+
 The terrain path currently submits a non-indexed grid:
 
 ```text

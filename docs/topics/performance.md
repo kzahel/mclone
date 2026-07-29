@@ -347,9 +347,10 @@ Tactical [`179`](../tactical/179-composable-world-presentation-and-live-preview-
 
 ### HP-2: Reuse Procedural-Horizon Vertex Work
 
-**Priority: immediate. Status: attributed; indexed-grid and proxy-tree
-submission experiments pending. Scope: shared `mclone-terrain-view` rendering,
-not Quest-only policy.**
+**Priority: immediate. Status: attributed; Tactical
+[`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
+owns indexed-grid and proxy-tree submission experiments. Scope: shared
+`mclone-terrain-view` rendering, not Quest-only policy.**
 
 The accepted horizon currently uses a non-indexed 64-by-64-cell grid. Each
 visible tile invokes the vertex shader `64 * 64 * 6 = 24,576` times. Repeated

@@ -260,6 +260,11 @@ full-quality topology. The evidence points first to repeated non-indexed
 terrain vertex work; do not simplify accepted water, biome, or lighting
 appearance before testing the indexed-grid experiment.
 
+Tactical
+[`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
+owns that experiment and requires material, water, tree, seam, exact-depth,
+and stereo pixel equivalence before promotion.
+
 ## Pixel Evidence
 
 A matched seed `-98765`, center `(-400, 1152)`, 2,048-block map capture was
@@ -291,7 +296,7 @@ remain under `/tmp` by policy.
 ## Known Gaps and Recommended Next Work
 
 1. Preserve the atlas-on default and defer any broader simple-shading tier
-   until the indexed-grid experiment has isolated the vertex cost.
+   until Tactical 283's indexed-grid experiment has isolated the vertex cost.
 2. Load the active pack's biome colormaps and compare reference 5x5 grass
    blending against a cheaper LOD footprint approximation.
 3. Add footprint-aware material coverage so very coarse cells can represent a

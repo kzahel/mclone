@@ -259,7 +259,11 @@ a conspicuous far cutoff. Four levels with trees disabled holds 72 Hz at
 water/mountains and proxy vegetation makes it an explicit performance tier,
 not a new default.
 
-The next behavior-preserving renderer experiment is an indexed shared grid.
+Tactical
+[`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
+owns the next behavior-preserving renderer experiments: an indexed shared
+grid first, proxy-tree submission batching second, and a prepared world-space
+cache only if the indexed result justifies its memory and refill complexity.
 The current horizon issues 24,576 non-indexed vertex invocations per visible
 64-by-64-cell tile and repeats the procedural sample, stitched height,
 neighbour-normal, lighting, and projection work at triangle corners. A
