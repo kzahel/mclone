@@ -781,11 +781,27 @@ topology, fog off, and no passive actors. It alternates two timer-off
 asynchronous GPU-timestamp row for each mode. The manifest and summary record
 the selected tree mode and whether timestamps were active.
 
-The first requested run on 2026-07-29 could not start because the paired Deck
-was physically offline. Its registered address, mDNS/Devkit discovery, the
-Devkit service across the local subnet, and paired-key SSH checks all failed.
-This is not a renderer result; rerun the one command after the Deck is powered
-and connected.
+The first physical tree comparison completed as
+`20260729T194145Z-57b873393972-perf-matrix-trees-472406` after the Deck was
+woken. It used clean SteamRT4 artifact SHA-256
+`1c672aee723840465ee83ac11a51925dfc959c126a5a7069246318b152a7e710`.
+The harness completed all six rows, restored the native panel to its prior
+off state, and retained local wake.
+
+The timer-off repeats were an end-to-end tie:
+
+| Mode | Mean frame | FPS | Mean encode | Mean encode p95 |
+|---|---:|---:|---:|---:|
+| `cpu-compact` | 11.133575 ms | 89.8 | 1.974395 ms | 2.272301 ms |
+| `gpu-compute` | 11.133561 ms | 89.8 | 1.934140 ms | 2.170879 ms |
+
+The encode differences are small and the repeat distributions overlap. In
+the asynchronous timestamp rows, labelled horizon GPU time was `1.070801ms`
+for CPU compaction and `1.057046ms` for compute. The compute cull dispatch is
+outside that labelled render-pass span, so use the identical end-to-end frame
+time for the product decision. Coarse GPU-busy and temperature samples rose
+across the sequential run as the device warmed and are not mode attribution.
+Steam Deck retains `cpu-compact`.
 
 The first distance-correct full run was
 `20260724T122203Z-93ce5851e860-perf-matrix-3546078`. It used dirty-tree

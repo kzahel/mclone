@@ -351,8 +351,10 @@ combined horizon GPU time at `1.157ms` for CPU compaction and `0.893ms` for
 compute, while CPU encode differed by only `0.023ms`. The approximately
 `0.26ms` GPU saving is real attribution but not a frame-time win, so desktop
 keeps CPU compaction. A managed Steam Deck native-panel A/B now exists as
-`steamdeck:matrix:trees`; the Deck was physically offline during the first
-attempt, so its promotion decision remains open.
+`steamdeck:matrix:trees`. Its physical run held both modes at 89.8 FPS and
+`11.134ms` average frame time. Compute changed mean encode by only `0.040ms`
+and labelled horizon GPU time by only `0.014ms`, so the Deck also keeps CPU
+compaction.
 
 Completed Tactical
 [`286`](../tactical/286-interactive-horizon-quality-control.md) promotes the

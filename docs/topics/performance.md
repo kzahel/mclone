@@ -460,9 +460,11 @@ small consistent GPU saving: combined horizon work falls from `1.157ms` to
 `0.893ms`, while CPU encode differs by only `0.023ms`. Desktop therefore keeps
 CPU compaction; the measured GPU gain is too small to justify a default change
 without a product frame-time benefit. The new `steamdeck:matrix:trees` lane
-holds the corresponding native-panel decision open because the paired Deck
-was offline during the first requested attempt. Flat Android and browser also
-retain CPU compaction pending their own physical evidence.
+then completed on the physical Deck. Two timer-off repeats per mode were an
+exact cadence tie at `11.134ms` and 89.8 FPS. Compute changed mean encode by
+only `0.040ms`; asynchronous attribution changed labelled horizon GPU time by
+only `0.014ms`. The Deck therefore also retains CPU compaction. Flat Android
+and browser retain CPU compaction pending their own physical evidence.
 
 ## Current Baseline
 

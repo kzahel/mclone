@@ -275,12 +275,26 @@ adapter, but does not improve presented frame time and has no reliable CPU
 win. Desktop retains `cpu-compact`; this is measurable attribution, not enough
 product evidence to spend the extra compute residency by default.
 
-The paired Steam Deck was physically offline during the requested follow-up:
-its registered address, local discovery, Devkit service, and paired SSH key
-all failed. The new `pnpm steamdeck:matrix:trees` lane retains the exact
-native-panel experiment: two timer-off 15-second repeats per mode followed by
-one asynchronous timestamp repeat per mode. The Deck default decision remains
-open until that command completes on device.
+The physical Steam Deck continuation completed after the device was woken.
+Run
+`20260729T194145Z-57b873393972-perf-matrix-trees-472406` used clean
+SteamRT4 artifact
+`1c672aee723840465ee83ac11a51925dfc959c126a5a7069246318b152a7e710`.
+Two timer-off 15-second repeats per mode held the same 89.8 FPS cadence.
+`cpu-compact` averaged `11.133575ms` per frame and `gpu-compute` averaged
+`11.133561ms`: an effective tie. Compute reduced mean surface encode from
+`1.974ms` to `1.934ms`, only `0.040ms`.
+
+One asynchronous timestamp repeat per mode likewise found no material
+difference. Labelled horizon GPU time was `1.071ms` with CPU compaction and
+`1.057ms` with compute, a `0.014ms` difference. The compute cull dispatch is
+outside the labelled horizon render-pass span, so total frame time remains the
+decisive end-to-end measure. Repeat distributions overlap, and sequential
+temperature and GPU-busy samples are not suitable mode attribution.
+
+The Deck therefore retains `cpu-compact`. Compute has no measurable
+native-panel product benefit there, while Quest keeps its demonstrated
+compute default.
 
 ## Memory and validation ledger
 
