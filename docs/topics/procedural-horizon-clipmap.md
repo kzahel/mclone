@@ -332,12 +332,23 @@ Cache the two compacted eye products by committed vegetation/ownership
 generations and visibility instead of rematerializing and byte-comparing their
 instance vectors every frame.
 
-Active Tactical
+Completed Tactical
 [`286`](../tactical/286-interactive-horizon-quality-control.md) promotes the
 accepted topology presets from startup-only diagnostics into one persisted
 live Graphics control shared by desktop, browser, flat Android, desktop XR,
-and Quest. It also requires `Adaptive (<active tier>)` feedback so subjective
-review can identify the curve currently being judged.
+and Quest. `LOD Quality` now cycles Quality, Balanced, Performance, and
+Adaptive in the current retained scene; its compact
+`Auto (<active tier>)` feedback identifies the curve currently being judged.
+The choice persists unless explicit startup topology diagnostics override it.
+
+A headed WebGPU live sequence confirms the same view can move from 540,672
+Quality triangles to 313,344 Balanced and 261,120 Performance triangles, then
+return to Auto without session replacement or settled preparation work.
+Prepared records remain valid for levels whose render and parent-stitch
+strides do not change. Inspected flat, browser, AVD, Quest standalone, and
+Quest-through-WiVRn gates pass; ordinary Android `screencap` still cannot
+capture protected VR-compositor pixels, so headset review remains the
+subjective XR quality gate.
 
 Chrome also requires the shared shader source to omit multiview-only entry
 points when `MULTIVIEW` is absent; the browser runtime selects that compatible

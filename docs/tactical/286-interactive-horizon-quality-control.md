@@ -1,6 +1,6 @@
 # Tactical 286: Interactive horizon quality control
 
-Status: active 2026-07-29
+Status: completed 2026-07-29
 
 Topic: `procedural-horizon-adaptive-topology`
 
@@ -105,3 +105,76 @@ interactive persisted control, a live selection changes the current shared
 terrain topology without session replacement or duplicate residency, Adaptive
 shows its current tier, and inspected mono/browser/stereo/XR pixels remain
 continuous through the available hardware gates.
+
+## Completion record
+
+Commits `08ca7f7c` and `ac88a199` complete the slice.
+
+The shared Graphics screen now puts `LOD Quality` immediately after
+`Distant Terrain`. It cycles Quality, Balanced, Performance, and Adaptive;
+Adaptive is presented more compactly as `Auto (<active tier>)`. The control is
+disabled while distant terrain is off or unavailable. A diagnostic custom
+curve remains visible as `Custom`, and the first click replaces it with the
+known Quality preset.
+
+One schema-1 graphics-preference field persists the selection. Missing old
+fields restore Quality. Explicit topology or adaptation launch arguments
+remain authoritative at startup; a later menu action intentionally replaces
+them. UI actions flow through the shared client-experience reducer into
+`McloneSceneHost`, so desktop, browser, flat Android, desktop OpenXR, and
+Android XR do not own parallel settings.
+
+Live selection replaces the retained global index topology and resets the
+adaptive controller without replacing the world, session, terrain view, or
+15,548,000-byte prepared-vertex pool. A topology change now invalidates only
+resource levels whose render or parent-stitch stride changed. The existing
+per-record checks still prepare changed visible records asynchronously and
+settle back to zero dispatches.
+
+## Evidence
+
+The affected Rust suites passed:
+
+- `mclone-app-runtime`: 288 tests;
+- `mclone-scene`: 169 unit tests plus its compile-fail doctest;
+- `mclone-terrain-view`: 95 passed, one ignored;
+- `mclone-ui`: 110 tests; and
+- `cargo check --workspace --all-targets`.
+
+`pnpm native:web:typecheck` and the wasm build passed. A headed-Wayland
+WebGPU probe retained one composed scene while applying all four modes. Every
+captured mode had 66 drawn tiles and zero settled prepared dispatches:
+
+| Selection | Active | Submitted triangles | Stride 1 / 2 / 4 tiles |
+| --- | --- | ---: | ---: |
+| Quality | Quality | 540,672 | 66 / 0 / 0 |
+| Balanced | Balanced | 313,344 | 32 / 22 / 12 |
+| Performance | Performance | 261,120 | 26 / 18 / 22 |
+| Adaptive | Quality at capture | 540,672 | 66 / 0 / 0 |
+
+The inspected Quality, Balanced, Performance, and Adaptive browser captures
+were continuous and crack-free. Adaptive then selected Balanced under browser
+frame pressure, proving the controller remained active after the live cycle.
+The final Adaptive selection was present in local storage, and a separate
+fresh browser boot restored it.
+
+The inspected 1280x720 native capture showed the full
+`LOD Quality: Auto (Quality)` label without crowding. Flat Android passed the
+dedicated x86_64 AVD build and launch lane, and its inspected 2560x1600
+capture exposed the shared Options entry. The AVD staged the existing asset
+pack with only the already-stale lock check disabled; no asset or lock was
+rewritten.
+
+Both Android APKs built. The release Android XR APK installed on the attached
+Quest 3 and reached `MCLONE_ANDROID_XR_READY` with composed RD5 terrain,
+prepared vertices, topology Quality, adaptation Auto, and the Graphics panel
+held open. Asset staging was skipped because the headset already held the
+pack and the repository asset lock was independently stale. Android
+`screencap` returned no VR-compositor pixels, so the submitted-frame marker
+and headset review are the hardware evidence boundary.
+
+Desktop OpenXR through WiVRn 26.6.2 then reached focused state on the same
+Quest 3, presented the Graphics panel, submitted all 600 bounded dual-per-eye
+frames, retained its UI panel cache, and shut down cleanly. The captured and
+hardware lanes therefore exercise one shared setting across mono, browser,
+flat Android, standalone OpenXR, and desktop-hosted OpenXR.
