@@ -1083,9 +1083,21 @@ impl McloneSceneHost {
         &mut self,
         signal: mclone_app_runtime::frame_pipeline_accounting::FramePipelineBudgetSignal,
     ) {
+        let target_period_ms = self.render_admission_target_period_ms();
         self.active_world
             .render_admission_policy
             .set_frame_pipeline_budget_signal(signal);
+        self.observe_terrain_topology_frame(signal, target_period_ms);
+    }
+
+    pub fn observe_terrain_topology_frame(
+        &mut self,
+        signal: mclone_app_runtime::frame_pipeline_accounting::FramePipelineBudgetSignal,
+        target_period_ms: Option<f64>,
+    ) {
+        if let Some(terrain_view) = self.terrain_view.as_mut() {
+            terrain_view.observe_frame_budget(signal, target_period_ms);
+        }
     }
 
     pub fn clear_frame_pipeline_report(&mut self) {

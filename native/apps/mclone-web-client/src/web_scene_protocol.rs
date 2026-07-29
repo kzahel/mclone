@@ -8,6 +8,7 @@
 use mclone_app_runtime::catalog_executor::{
     DeferredWorldCatalogOperationHandle, WorldCatalogOperation, WorldCatalogOperationService,
 };
+use mclone_app_runtime::frame_pipeline_accounting::FramePipelineBudgetSignal;
 use mclone_app_runtime::monotonic::{
     MonotonicClock, MonotonicClockHandle, MonotonicInstant, ProjectedMonotonicClock,
 };
@@ -88,6 +89,70 @@ pub struct WebSceneFrameDriverPolicy {
     hidden_frame_skips: u64,
     resume_count: u64,
     max_delta_millis: f64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WebTerrainTopologyTiming {
+    target_period_ms: f64,
+    frame_index: u64,
+}
+
+impl Default for WebTerrainTopologyTiming {
+    fn default() -> Self {
+        Self {
+            target_period_ms: 1_000.0 / 60.0,
+            frame_index: 0,
+        }
+    }
+}
+
+impl WebTerrainTopologyTiming {
+    pub(crate) fn observe(
+        &mut self,
+        frame_interval_ms: f64,
+        render_cpu_ms: f64,
+    ) -> (FramePipelineBudgetSignal, f64) {
+        if frame_interval_ms.is_finite()
+            && frame_interval_ms >= 1_000.0 / 240.0
+            && frame_interval_ms < self.target_period_ms * 0.9
+        {
+            const BROWSER_REFRESH_RATES: [f64; 8] =
+                [60.0, 72.0, 80.0, 90.0, 120.0, 144.0, 165.0, 240.0];
+            let observed_hz = 1_000.0 / frame_interval_ms;
+            let nearest_hz = BROWSER_REFRESH_RATES
+                .into_iter()
+                .min_by(|left, right| {
+                    (left - observed_hz)
+                        .abs()
+                        .total_cmp(&(right - observed_hz).abs())
+                })
+                .unwrap_or(60.0);
+            self.target_period_ms = 1_000.0 / nearest_hz;
+        }
+        self.frame_index = self.frame_index.saturating_add(1);
+        let missed_period =
+            frame_interval_ms.is_finite() && frame_interval_ms > self.target_period_ms * 1.5;
+        let render_cpu_ms = if render_cpu_ms.is_finite() {
+            render_cpu_ms.max(0.0)
+        } else {
+            0.0
+        };
+        let app_work_ms = if missed_period {
+            self.target_period_ms
+        } else {
+            render_cpu_ms
+        };
+        (
+            FramePipelineBudgetSignal {
+                frame_index: self.frame_index,
+                frame_wall_ms: frame_interval_ms.max(0.0),
+                app_work_ms,
+                headroom_ms: Some(self.target_period_ms - app_work_ms),
+                ..FramePipelineBudgetSignal::default()
+            },
+            self.target_period_ms,
+        )
+    }
 }
 
 impl Default for WebSceneFrameDriverPolicy {
@@ -279,5 +344,27 @@ mod tests {
         ));
         policy.shutdown();
         assert_eq!(policy.admit_frame(2.0), WebSceneFrameAdmission::Shutdown);
+    }
+
+    #[test]
+    fn topology_timing_uses_submit_cpu_time_on_an_on_time_frame() {
+        let mut timing = WebTerrainTopologyTiming::default();
+        let (signal, target) = timing.observe(1_000.0 / 60.0, 4.25);
+        assert!((target - 1_000.0 / 60.0).abs() < 0.001);
+        assert_eq!(signal.app_work_ms, 4.25);
+    }
+
+    #[test]
+    fn topology_timing_converts_a_missed_vsync_to_pressure() {
+        let mut timing = WebTerrainTopologyTiming::default();
+        let (signal, target) = timing.observe(1_000.0 / 30.0, 4.0);
+        assert_eq!(signal.app_work_ms, target);
+    }
+
+    #[test]
+    fn topology_timing_discovers_a_faster_refresh_period() {
+        let mut timing = WebTerrainTopologyTiming::default();
+        let (_, target) = timing.observe(1_000.0 / 120.0, 4.0);
+        assert!((target - 1_000.0 / 120.0).abs() < 0.001);
     }
 }

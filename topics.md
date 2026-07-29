@@ -248,3 +248,6 @@ series so `git log --grep "Topic: ..."` finds the whole chain.
 - `opt-in-gpu-pass-attribution` — zero-cost-when-disabled, bounded
   asynchronous whole-pass timestamps across native window and XR paths, with
   Quest runtime-counter cross-checks
+- `procedural-horizon-adaptive-topology` — retained seam-compatible horizon
+  index-density curves, fixed Quest calibration, and opt-in shared
+  frame-budget adaptation

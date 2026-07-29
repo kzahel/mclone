@@ -223,7 +223,14 @@ impl McloneSceneHost {
     }
 
     pub fn set_display_refresh_hz(&mut self, display_refresh_hz: Option<f32>) {
-        self.display_refresh_hz = display_refresh_hz.filter(|hz| hz.is_finite() && *hz > 0.0);
+        let display_refresh_hz = display_refresh_hz.filter(|hz| hz.is_finite() && *hz > 0.0);
+        if self.display_refresh_hz == display_refresh_hz {
+            return;
+        }
+        self.display_refresh_hz = display_refresh_hz;
+        if let Some(terrain_view) = self.terrain_view.as_mut() {
+            terrain_view.reset_topology_adaptation_timing();
+        }
     }
 
     pub fn set_frame_host_kind(&mut self, host_kind: FrameHostKind) {

@@ -74,7 +74,8 @@ use crate::web_catalog_execution::WebCatalogExecution;
 use crate::web_gamepad::BrowserGamepadCollector;
 use crate::web_render_worker::WebRenderWorkerCoordinator;
 use crate::web_scene_protocol::{
-    WebSceneFrameAdmission, WebSceneFrameDriverPolicy, WebSceneFrameState, WebScenePlatformServices,
+    WebSceneFrameAdmission, WebSceneFrameDriverPolicy, WebSceneFrameState,
+    WebScenePlatformServices, WebTerrainTopologyTiming,
 };
 
 use mclone_app_runtime::local_profile::WEB_ASSET_PACK_PREFERENCE_KEY;
@@ -517,6 +518,7 @@ pub struct WebSceneHost {
     startup_status_visible: bool,
     last_visible_frame_millis: Option<f64>,
     max_frame_gap_millis: f64,
+    terrain_topology_timing: WebTerrainTopologyTiming,
     movement_input_applied: bool,
     dom_input_frame_count: u64,
     interaction_sent: bool,
@@ -1056,6 +1058,7 @@ impl WebSceneHost {
                 .finish_frame_operational_report(false, 0.0, false)
                 .map_err(JsValue::from);
         };
+        let render_start_millis = browser_now_millis();
 
         if let Some(previous) = self.last_visible_frame_millis {
             self.max_frame_gap_millis = self
@@ -1219,6 +1222,11 @@ impl WebSceneHost {
                 _ => {}
             }
         }
+        let render_cpu_ms = (browser_now_millis() - render_start_millis).max(0.0);
+        let (topology_signal, topology_target_period_ms) = self
+            .terrain_topology_timing
+            .observe(delta_seconds * 1_000.0, render_cpu_ms);
+        host.observe_terrain_topology_frame(topology_signal, Some(topology_target_period_ms));
         self.observe_initial_presentation_frame();
         if self.startup_status_visible
             && self.initial_presentation_stable_frames >= INITIAL_PRESENTATION_STABLE_FRAMES
@@ -1760,12 +1768,16 @@ impl WebSceneHost {
             self.last_visible_frame_millis = None;
             self.clear_interactive_input();
             if let Some(host) = self.host.as_mut() {
+                host.reset_terrain_topology_adaptation_timing();
                 let _ = host.on_background().map_err(js_error)?;
                 self.background_save_count = self.background_save_count.saturating_add(1);
             }
         } else if !hidden && self.frame_policy.set_hidden(false) {
             self.last_visible_frame_millis = None;
             self.resume_frames_remaining = RESUME_OBSERVATION_FRAMES;
+            if let Some(host) = self.host.as_mut() {
+                host.reset_terrain_topology_adaptation_timing();
+            }
         }
         self.operational_report(false, 0.0, false)
             .map_err(JsValue::from)
@@ -2412,6 +2424,7 @@ async fn create_scene_host(
         startup_status_visible: true,
         last_visible_frame_millis: None,
         max_frame_gap_millis: 0.0,
+        terrain_topology_timing: WebTerrainTopologyTiming::default(),
         movement_input_applied: false,
         dom_input_frame_count: 0,
         interaction_sent: false,
@@ -3273,6 +3286,36 @@ impl WebSceneHost {
                     &object,
                     "terrainViewIndexBufferBytes",
                     terrain.terrain_index_buffer_bytes as f64,
+                )?;
+                report_set_bool(
+                    &object,
+                    "terrainViewTopologyAdaptive",
+                    terrain.topology_adaptation.enabled,
+                )?;
+                report_set_string(
+                    &object,
+                    "terrainViewTopologyRequestedUpper",
+                    terrain.topology_adaptation.requested_upper_tier.label(),
+                )?;
+                report_set_string(
+                    &object,
+                    "terrainViewTopologyActive",
+                    terrain.topology_adaptation.active_tier.label(),
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewTopologyTransitions",
+                    terrain.topology_adaptation.transition_count as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewTopologyCooldownFrames",
+                    terrain.topology_adaptation.cooldown_frames as f64,
+                )?;
+                report_set_number(
+                    &object,
+                    "terrainViewTopologySmoothedAppWorkMs",
+                    f64::from(terrain.topology_adaptation.smoothed_app_work_micros) / 1_000.0,
                 )?;
                 report_set_bool(&object, "terrainViewTargetReady", terrain.target_ready)?;
                 report_set_number(

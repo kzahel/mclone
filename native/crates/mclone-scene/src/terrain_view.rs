@@ -18,7 +18,8 @@ use mclone_terrain_view::{
 use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
 
 use crate::{
-    GameTerrainPresentation, McloneSceneHost, WorldInstanceId, engine_terrain_presentation,
+    GameTerrainPresentation, McloneSceneHost, SceneTerrainTopologyAdaptationDiagnostics,
+    WorldInstanceId, engine_terrain_presentation, terrain_topology::TerrainTopologyController,
 };
 
 pub(crate) type SceneTerrainVegetationExecutorFactory =
@@ -79,6 +80,7 @@ pub struct SceneTerrainViewDiagnostics {
     pub terrain_stride_2_tiles: u32,
     pub terrain_stride_4_tiles: u32,
     pub terrain_index_buffer_bytes: u64,
+    pub topology_adaptation: SceneTerrainTopologyAdaptationDiagnostics,
     pub target_ready: bool,
     pub tree_instance_count: u32,
     pub pending_vegetation_tiles: u32,
@@ -102,6 +104,7 @@ pub(crate) struct SceneTerrainViewState {
     coverage_generation: u64,
     anchor: [f64; 2],
     lod: TerrainLodSettings,
+    topology_controller: TerrainTopologyController,
     diagnostics: SceneTerrainViewDiagnostics,
 }
 
@@ -136,6 +139,8 @@ impl SceneTerrainViewState {
         }
         let atlas = mesh_assets.atlas.as_upload();
         let vegetation_enabled = vegetation_executor.is_some();
+        let topology_controller = TerrainTopologyController::new(lod);
+        let topology_adaptation = topology_controller.diagnostics();
         let mut engine = TerrainViewEngine::new(
             device,
             queue,
@@ -172,6 +177,7 @@ impl SceneTerrainViewState {
             coverage_generation,
             anchor: [0.0, 0.0],
             lod,
+            topology_controller,
             diagnostics: SceneTerrainViewDiagnostics {
                 source_generation: source.generation(),
                 coverage_generation,
@@ -181,6 +187,7 @@ impl SceneTerrainViewState {
                 indexed_geometry: lod.indexed_geometry,
                 prepared_vertices: lod.prepared_vertices,
                 tree_batching: lod.tree_batching,
+                topology_adaptation,
                 ..Default::default()
             },
         })
@@ -247,6 +254,46 @@ impl SceneTerrainViewState {
 
     pub(crate) const fn lod(&self) -> TerrainLodSettings {
         self.lod
+    }
+
+    pub(crate) fn observe_frame_budget(
+        &mut self,
+        signal: mclone_app_runtime::frame_pipeline_accounting::FramePipelineBudgetSignal,
+        target_period_ms: Option<f64>,
+    ) {
+        if !self.diagnostics.target_ready || self.diagnostics.prepared_vertex_dispatches > 0 {
+            self.topology_controller.pause_for_preparation();
+            self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
+            return;
+        }
+        let previous_tier = self.topology_controller.diagnostics().active_tier;
+        let Some(curve) = self.topology_controller.observe(signal, target_period_ms) else {
+            self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
+            return;
+        };
+        let topology = TerrainHorizonTopology::from_level_strides(
+            self.lod.level_count,
+            &curve
+                .level_strides(self.lod.level_count)
+                .expect("adaptive topology presets are valid for every legal level count"),
+        )
+        .expect("adaptive topology presets satisfy the retained renderer ladder");
+        if let Err(error) = self.engine.set_topology(topology) {
+            log::error!("apply adaptive terrain horizon topology: {error}");
+            self.topology_controller.reject_transition(previous_tier);
+        } else {
+            log::info!(
+                "adaptive terrain horizon topology selected {} after {} transitions",
+                self.topology_controller.diagnostics().active_tier.label(),
+                self.topology_controller.diagnostics().transition_count,
+            );
+        }
+        self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
+    }
+
+    pub(crate) fn reset_topology_adaptation_timing(&mut self) {
+        self.topology_controller.reset_timing();
+        self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
     }
 
     pub(crate) fn shutdown(&mut self) {
@@ -443,6 +490,12 @@ impl McloneSceneHost {
             .map(SceneTerrainViewState::diagnostics)
     }
 
+    pub fn reset_terrain_topology_adaptation_timing(&mut self) {
+        if let Some(terrain_view) = self.terrain_view.as_mut() {
+            terrain_view.reset_topology_adaptation_timing();
+        }
+    }
+
     pub(crate) fn reset_terrain_view(&mut self) {
         if let Some(mut terrain_view) = self.terrain_view.take() {
             terrain_view.shutdown();
@@ -538,6 +591,7 @@ impl SceneTerrainViewState {
         self.diagnostics.terrain_stride_2_tiles = stats.terrain_stride_2_tiles;
         self.diagnostics.terrain_stride_4_tiles = stats.terrain_stride_4_tiles;
         self.diagnostics.terrain_index_buffer_bytes = stats.terrain_index_buffer_bytes;
+        self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
         self.diagnostics.target_ready = stats.target_ready;
         self.diagnostics.tree_instance_count = stats.tree_instance_count;
         self.diagnostics.pending_vegetation_tiles = stats.pending_vegetation_tiles;

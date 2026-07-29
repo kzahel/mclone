@@ -1487,7 +1487,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} terrain_lod_topology={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} terrain_lod_topology={} terrain_lod_topology_adaptation={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1516,6 +1516,11 @@ mod android {
                 .terrain_lod
                 .topology
                 .label(scene_options.startup.terrain_lod.level_count),
+            scene_options
+                .startup
+                .terrain_lod
+                .topology_adaptation
+                .label(),
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
@@ -5541,6 +5546,36 @@ mod android {
                 latest_horizon.prepared_vertex_dispatches,
                 latest_horizon.prepared_vertex_dispatches_total,
                 latest_horizon.prepared_vertex_fixed_bytes,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TOPOLOGY phase=start enabled={} requested_upper={} active_tier={} transitions={} cooldown_frames={} overload_streak={} recovery_streak={} smoothed_app_work_ms={:.3} target_period_ms={:.3}",
+                start_horizon.topology_adaptation.enabled,
+                start_horizon
+                    .topology_adaptation
+                    .requested_upper_tier
+                    .label(),
+                start_horizon.topology_adaptation.active_tier.label(),
+                start_horizon.topology_adaptation.transition_count,
+                start_horizon.topology_adaptation.cooldown_frames,
+                start_horizon.topology_adaptation.overload_streak,
+                start_horizon.topology_adaptation.recovery_streak,
+                f64::from(start_horizon.topology_adaptation.smoothed_app_work_micros) / 1_000.0,
+                f64::from(start_horizon.topology_adaptation.target_period_micros) / 1_000.0,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_TOPOLOGY phase=latest enabled={} requested_upper={} active_tier={} transitions={} cooldown_frames={} overload_streak={} recovery_streak={} smoothed_app_work_ms={:.3} target_period_ms={:.3}",
+                latest_horizon.topology_adaptation.enabled,
+                latest_horizon
+                    .topology_adaptation
+                    .requested_upper_tier
+                    .label(),
+                latest_horizon.topology_adaptation.active_tier.label(),
+                latest_horizon.topology_adaptation.transition_count,
+                latest_horizon.topology_adaptation.cooldown_frames,
+                latest_horizon.topology_adaptation.overload_streak,
+                latest_horizon.topology_adaptation.recovery_streak,
+                f64::from(latest_horizon.topology_adaptation.smoothed_app_work_micros) / 1_000.0,
+                f64::from(latest_horizon.topology_adaptation.target_period_micros) / 1_000.0,
             );
             let latest_persistence = latest_upload.persistence_queue_metrics;
             let max_persistence = self.max_upload.persistence_queue_metrics;

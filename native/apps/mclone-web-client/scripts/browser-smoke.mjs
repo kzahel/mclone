@@ -61,6 +61,12 @@ const terrainLodTopologyArgIndex = process.argv.indexOf("--terrain-lod-topology"
 const terrainLodTopology = terrainLodTopologyArgIndex >= 0
   ? String(process.argv[terrainLodTopologyArgIndex + 1] ?? "")
   : "";
+const terrainLodTopologyAdaptationArgIndex = process.argv.indexOf(
+  "--terrain-lod-topology-adaptation",
+);
+const terrainLodTopologyAdaptation = terrainLodTopologyAdaptationArgIndex >= 0
+  ? String(process.argv[terrainLodTopologyAdaptationArgIndex + 1] ?? "")
+  : "";
 if (
   terrainLodTopology
   && !["quality", "balanced", "performance"].includes(terrainLodTopology)
@@ -68,6 +74,14 @@ if (
 ) {
   throw new Error(
     "--terrain-lod-topology requires quality, balanced, performance, or a comma-separated 1/2/4 curve",
+  );
+}
+if (
+  terrainLodTopologyAdaptation
+  && !["off", "auto"].includes(terrainLodTopologyAdaptation)
+) {
+  throw new Error(
+    "--terrain-lod-topology-adaptation requires off or auto",
   );
 }
 const terrainCompositionProbe = process.argv.includes("--terrain-composition-probe")
@@ -643,6 +657,12 @@ async function run() {
       }
       if (terrainLodTopology) {
         startupParameters.set("terrainLodTopology", terrainLodTopology);
+      }
+      if (terrainLodTopologyAdaptation) {
+        startupParameters.set(
+          "terrainLodTopologyAdaptation",
+          terrainLodTopologyAdaptation,
+        );
       }
       if (terrainCompositionProbe) startupParameters.set("qualityCapture", "1");
       if (screenshotEye) startupParameters.set("screenshotEye", screenshotEye);

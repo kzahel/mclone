@@ -50,6 +50,7 @@ pub const ARG_TERRAIN_LOD_INDEXED: &str = "--terrain-lod-indexed";
 pub const ARG_TERRAIN_LOD_TREE_BATCHING: &str = "--terrain-lod-tree-batching";
 pub const ARG_TERRAIN_LOD_PREPARED_VERTICES: &str = "--terrain-lod-prepared-vertices";
 pub const ARG_TERRAIN_LOD_TOPOLOGY: &str = "--terrain-lod-topology";
+pub const ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION: &str = "--terrain-lod-topology-adaptation";
 pub const ARG_FOG_MODE: &str = "--fog-mode";
 pub const ARG_SCREENSHOT_EYE: &str = "--screenshot-eye";
 pub const ARG_SCREENSHOT_TARGET: &str = "--screenshot-target";
@@ -92,6 +93,7 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_TERRAIN_LOD_TREE_BATCHING,
     ARG_TERRAIN_LOD_PREPARED_VERTICES,
     ARG_TERRAIN_LOD_TOPOLOGY,
+    ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
     ARG_FOG_MODE,
     ARG_SCREENSHOT_EYE,
     ARG_SCREENSHOT_TARGET,
@@ -129,6 +131,7 @@ pub const QUERY_TERRAIN_LOD_INDEXED: &str = "terrainLodIndexed";
 pub const QUERY_TERRAIN_LOD_TREE_BATCHING: &str = "terrainLodTreeBatching";
 pub const QUERY_TERRAIN_LOD_PREPARED_VERTICES: &str = "terrainLodPreparedVertices";
 pub const QUERY_TERRAIN_LOD_TOPOLOGY: &str = "terrainLodTopology";
+pub const QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION: &str = "terrainLodTopologyAdaptation";
 pub const QUERY_FOG_MODE: &str = "fogMode";
 pub const QUERY_SCREENSHOT_EYE: &str = "screenshotEye";
 pub const QUERY_SCREENSHOT_TARGET: &str = "screenshotTarget";
@@ -166,6 +169,7 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_TERRAIN_LOD_TREE_BATCHING,
     QUERY_TERRAIN_LOD_PREPARED_VERTICES,
     QUERY_TERRAIN_LOD_TOPOLOGY,
+    QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
     QUERY_FOG_MODE,
     QUERY_SCREENSHOT_EYE,
     QUERY_SCREENSHOT_TARGET,
@@ -206,6 +210,22 @@ pub enum TerrainLodTopologyCurve {
         level_count: u8,
         strides: [u8; MAX_TERRAIN_LOD_LEVELS as usize],
     },
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum TerrainLodTopologyAdaptation {
+    #[default]
+    Off,
+    Auto,
+}
+
+impl TerrainLodTopologyAdaptation {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Auto => "auto",
+        }
+    }
 }
 
 impl TerrainLodTopologyCurve {
@@ -299,6 +319,8 @@ pub struct TerrainLodSettings {
     /// Selects whole-level horizon render-cell density independently of
     /// sampled terrain residency.
     pub topology: TerrainLodTopologyCurve,
+    /// Selects conservative runtime movement among calibrated topology presets.
+    pub topology_adaptation: TerrainLodTopologyAdaptation,
 }
 
 impl Default for TerrainLodSettings {
@@ -313,6 +335,7 @@ impl Default for TerrainLodSettings {
             tree_batching: true,
             prepared_vertices: true,
             topology: TerrainLodTopologyCurve::Quality,
+            topology_adaptation: TerrainLodTopologyAdaptation::Off,
         }
     }
 }
@@ -352,6 +375,18 @@ impl TerrainLodSettings {
             bail!("terrain LOD distance must be a finite positive number or full");
         }
         self.topology.validated_for_levels(self.level_count)?;
+        if self.topology_adaptation == TerrainLodTopologyAdaptation::Auto
+            && matches!(self.topology, TerrainLodTopologyCurve::Explicit { .. })
+        {
+            bail!(
+                "automatic terrain LOD topology adaptation requires quality, \
+                 balanced, or performance as its upper curve"
+            );
+        }
+        if self.topology_adaptation == TerrainLodTopologyAdaptation::Auto && !self.indexed_geometry
+        {
+            bail!("automatic terrain LOD topology adaptation requires indexed horizon geometry");
+        }
         if !self.indexed_geometry
             && self
                 .topology
@@ -772,6 +807,13 @@ impl StartupArgState {
                     parse_terrain_lod_topology(ARG_TERRAIN_LOD_TOPOLOGY, args.next())?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
             }
+            ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION => {
+                self.scene.terrain_lod.topology_adaptation = parse_terrain_lod_topology_adaptation(
+                    ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
+                    args.next(),
+                )?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
             ARG_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
             }
@@ -929,6 +971,13 @@ impl StartupArgState {
             QUERY_TERRAIN_LOD_TOPOLOGY => {
                 self.scene.terrain_lod.topology =
                     parse_terrain_lod_topology(QUERY_TERRAIN_LOD_TOPOLOGY, value)?;
+                self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+            }
+            QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION => {
+                self.scene.terrain_lod.topology_adaptation = parse_terrain_lod_topology_adaptation(
+                    QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
+                    value,
+                )?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
             }
             QUERY_FOG_MODE => {
@@ -1136,6 +1185,18 @@ pub fn parse_terrain_lod_topology(
             };
             curve.validated_for_levels(values.len() as u32)
         }
+    }
+}
+
+pub fn parse_terrain_lod_topology_adaptation(
+    flag: &str,
+    value: Option<String>,
+) -> Result<TerrainLodTopologyAdaptation> {
+    let value = value.with_context(|| format!("{flag} requires off or auto"))?;
+    match value.as_str() {
+        "off" => Ok(TerrainLodTopologyAdaptation::Off),
+        "auto" => Ok(TerrainLodTopologyAdaptation::Auto),
+        _ => bail!("{flag} requires off or auto, got `{value}`"),
     }
 }
 
@@ -1892,6 +1953,8 @@ mod tests {
             "true",
             ARG_TERRAIN_LOD_TOPOLOGY,
             "balanced",
+            ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
+            "auto",
         ]);
         assert_eq!(
             argv.scene.terrain_lod,
@@ -1905,6 +1968,7 @@ mod tests {
                 tree_batching: true,
                 prepared_vertices: true,
                 topology: TerrainLodTopologyCurve::Balanced,
+                topology_adaptation: TerrainLodTopologyAdaptation::Auto,
             }
         );
 
@@ -1919,6 +1983,7 @@ mod tests {
             (QUERY_TERRAIN_LOD_TREE_BATCHING, "true"),
             (QUERY_TERRAIN_LOD_PREPARED_VERTICES, "true"),
             (QUERY_TERRAIN_LOD_TOPOLOGY, "balanced"),
+            (QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION, "auto"),
         ] {
             assert!(
                 query
@@ -1937,6 +2002,26 @@ mod tests {
                 .terrain_lod
                 .max_distance_blocks,
             None
+        );
+        assert_eq!(
+            parse_terrain_lod_topology_adaptation(
+                ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION,
+                Some("auto".to_owned()),
+            )
+            .unwrap(),
+            TerrainLodTopologyAdaptation::Auto
+        );
+        assert!(
+            TerrainLodSettings {
+                topology: TerrainLodTopologyCurve::Explicit {
+                    level_count: 10,
+                    strides: [1; MAX_TERRAIN_LOD_LEVELS as usize],
+                },
+                topology_adaptation: TerrainLodTopologyAdaptation::Auto,
+                ..TerrainLodSettings::default()
+            }
+            .validated()
+            .is_err()
         );
     }
 
