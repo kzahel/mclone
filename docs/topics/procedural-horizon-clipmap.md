@@ -296,17 +296,22 @@ about `0.50ms` GPU and are not the binding GPU owner.
 
 Active Tactical
 [`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns the next
-renderer experiment: retain a small seam-compatible `1x/2x/4x` topology
-ladder, calibrate whole-level fixed curves, and only then add conservative
-frame-budget adaptation. The current latest eye submits 53 copies of an
-8,192-triangle grid, or 1,302,528 indices and 223,925 logical vertices; stereo
-approaches 0.87 million ground triangles. The selected design keeps the same
-`65x65` resident samples and prepared records, adds only 15,360 index bytes,
-and requires nondecreasing outer-level strides plus generalized parent-edge
-welding. Hold exact coverage, silhouette, and seam pixels fixed while
-measuring that ladder. Do not split the combined tiled render pass for
+renderer experiment. Its retained seam-compatible `1x/2x/4x` topology ladder
+now keeps the same `65x65` resident samples and prepared records while adding
+only 15,360 global index bytes. Native quality pixels are byte-identical to
+the old stride-one path, inspected preset and stereo captures have no cracks
+or layer mismatch, and settled curves perform no preparation dispatches.
+
+The fixed elevated Quest calibration accepts balanced and performance as
+adaptive inputs. Balanced cuts submitted triangles from 434,176 to 196,096,
+reported app GPU from `9.558ms` to `7.603ms`, and over-period frames from
+`30.6%` to `0.1%`. Performance submits 150,016 triangles, reports `6.841ms`
+app GPU, and has no over-period frames. Balanced retains better distant
+silhouettes; performance is an explicit pressure floor. Quality remains the
+static compatibility default while Stage E adds opt-in conservative
+frame-budget adaptation. Do not split the combined tiled render pass for
 attribution: Quest in-pass timestamp writes were tested and did not bracket
-deferred raster completion.
+deferred tiled raster completion.
 
 The same trees-off control exposes an independent CPU cache opportunity.
 Tree-enabled repeats average `7.713ms` render-thread CPU versus `4.635ms`

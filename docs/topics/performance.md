@@ -400,15 +400,21 @@ across the two repeats and are not the binding GPU owner.
 
 Do not prioritize render bundles or broader draw submission reuse for the
 ground path. Active Tactical
-[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns a bounded
-seam-compatible topology ladder: prebuild `1x/2x/4x` index grids, calibrate
-whole-level fixed curves, and only then adapt among accepted curves using
-ordinary frame timing. The ladder retains the same sampled/prepared tile
-records and adds 15,360 global index bytes. The current 53 copies of an
-8,192-triangle grid approach 0.87 million ground triangles across stereo.
-Cost scaling is also the safest next vertex/raster-versus-fragment
-discriminator; Quest in-pass timestamp writes were measured and rejected
-because they did not bracket deferred tiled raster completion.
+[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) has landed a
+bounded seam-compatible `1x/2x/4x` index ladder while retaining the same
+sampled/prepared tile records and adding only 15,360 global index bytes.
+Quality remains byte-identical to the old stride-one path.
+
+The fixed elevated Quest curve sweep confirms that submitted topology is the
+binding lever. Quality/balanced/performance submit
+434,176/196,096/150,016 triangles and report
+`9.558/7.603/6.841ms` app GPU. Their app-work averages are
+`13.770/12.584/11.590ms`, with `30.6/0.1/0.0%` over-period frames.
+Balanced preserves the stronger silhouette and saves 1.955 ms GPU; performance
+is the accepted pressure floor and saves 2.717 ms. Both now qualify for the
+opt-in adaptive controller, while the static default remains quality. Quest
+in-pass timestamp writes remain rejected because they do not bracket deferred
+tiled raster completion.
 
 Trees retain a separate CPU target. Two enabled repeats average `7.713ms`
 render-thread CPU versus `4.635ms` with trees disabled even though the settled

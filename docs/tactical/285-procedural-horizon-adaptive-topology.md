@@ -204,3 +204,38 @@ adaptive direction rather than hiding the result behind a default change.
   distance, tree proxies, fog, or XR foveation.
 - Replacing the clipmap's fixed `4x4` level layout or sampled height hierarchy.
 
+## Execution record
+
+### 2026-07-29: retained ladder and fixed Quest curves
+
+Commit `107370b7` retains the three global index grids and routes quality,
+balanced, performance, and explicit curves through the shared terrain engine.
+Prepared records remain full-grid and retain their 15,548,000-byte bound.
+The only new fixed GPU ownership is the expected 15,360 index bytes. Settled
+curves perform zero preparation dispatches.
+
+Native quality pixels are byte-identical to the legacy stride-one path.
+Inspected elevated quality, balanced, and performance captures show continuous
+terrain without cracks or holes. Balanced preserves the large-scale mountain,
+coast, river, and snow silhouettes with visibly broader distant facets.
+Performance makes that faceting more apparent, so it is accepted as an
+explicit pressure floor rather than a visual default. Synthetic stereo uses
+one curve for both eyes without a layer mismatch.
+
+The fixed Quest 3 comparison used the release APK from `107370b7`, RD5,
+ten levels, an elevated `(8,220,8)` pose, textures on, trees and actors off,
+72 Hz, per-eye rendering, a five-second frozen settle, and a twelve-second
+sample. Timestamp queries remained off; the GPU values are the ordinary Meta
+performance counters.
+
+| Curve | App avg/p95 | Meta GPU | Over period | Triangles | Tile strides |
+|---|---:|---:|---:|---:|---:|
+| quality | `13.770/14.240ms` | `9.558ms` | `30.6%` | 434,176 | `53/0/0` |
+| balanced | `12.584/13.202ms` | `7.603ms` | `0.1%` | 196,096 | `18/20/15` |
+| performance | `11.590/12.328ms` | `6.841ms` | `0.0%` | 150,016 | `13/15/25` |
+
+Balanced removes 54.8% of quality's submitted triangles, saves 1.955 ms of
+reported GPU time, and restores the fixed stress view to the frame period.
+Performance removes 65.5% and saves 2.717 ms. The static compatibility default
+therefore remains quality, while balanced and performance are accepted inputs
+to Stage E's opt-in adaptive controller.
