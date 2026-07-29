@@ -441,6 +441,7 @@ pub struct StartupSceneOptions {
     pub terrain_presentation: TerrainPresentationMode,
     pub terrain_presentation_explicit: bool,
     pub terrain_lod: TerrainLodSettings,
+    pub terrain_lod_topology_explicit: bool,
     pub fog_mode_override: Option<GameFogMode>,
 }
 
@@ -468,6 +469,7 @@ impl Default for StartupSceneOptions {
             terrain_presentation: TerrainPresentationMode::ExactOnly,
             terrain_presentation_explicit: false,
             terrain_lod: TerrainLodSettings::default(),
+            terrain_lod_topology_explicit: false,
             fog_mode_override: None,
         }
     }
@@ -806,6 +808,7 @@ impl StartupArgState {
                 self.scene.terrain_lod.topology =
                     parse_terrain_lod_topology(ARG_TERRAIN_LOD_TOPOLOGY, args.next())?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+                self.scene.terrain_lod_topology_explicit = true;
             }
             ARG_TERRAIN_LOD_TOPOLOGY_ADAPTATION => {
                 self.scene.terrain_lod.topology_adaptation = parse_terrain_lod_topology_adaptation(
@@ -813,6 +816,7 @@ impl StartupArgState {
                     args.next(),
                 )?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+                self.scene.terrain_lod_topology_explicit = true;
             }
             ARG_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
@@ -972,6 +976,7 @@ impl StartupArgState {
                 self.scene.terrain_lod.topology =
                     parse_terrain_lod_topology(QUERY_TERRAIN_LOD_TOPOLOGY, value)?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+                self.scene.terrain_lod_topology_explicit = true;
             }
             QUERY_TERRAIN_LOD_TOPOLOGY_ADAPTATION => {
                 self.scene.terrain_lod.topology_adaptation = parse_terrain_lod_topology_adaptation(
@@ -979,6 +984,7 @@ impl StartupArgState {
                     value,
                 )?;
                 self.scene.terrain_lod = self.scene.terrain_lod.validated()?;
+                self.scene.terrain_lod_topology_explicit = true;
             }
             QUERY_FOG_MODE => {
                 self.scene.fog_mode_override = Some(parse_fog_mode(QUERY_FOG_MODE, value)?);
@@ -1353,6 +1359,7 @@ mod tests {
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
                 terrain_lod: TerrainLodSettings::default(),
+                terrain_lod_topology_explicit: false,
                 fog_mode_override: None,
             }
         );
@@ -1503,6 +1510,7 @@ mod tests {
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
                 terrain_lod: TerrainLodSettings::default(),
+                terrain_lod_topology_explicit: false,
                 fog_mode_override: None,
             }
         );
@@ -1835,6 +1843,7 @@ mod tests {
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
                 terrain_lod: TerrainLodSettings::default(),
+                terrain_lod_topology_explicit: false,
                 fog_mode_override: None,
             }
         );
@@ -1971,6 +1980,7 @@ mod tests {
                 topology_adaptation: TerrainLodTopologyAdaptation::Auto,
             }
         );
+        assert!(argv.scene.terrain_lod_topology_explicit);
 
         let mut query = StartupArgState::default();
         for (key, value) in [
@@ -1995,7 +2005,9 @@ mod tests {
                     .unwrap()
             );
         }
-        assert_eq!(query.finish(), argv);
+        let query = query.finish();
+        assert!(query.scene.terrain_lod_topology_explicit);
+        assert_eq!(query, argv);
         assert_eq!(
             parse(&[ARG_TERRAIN_LOD_DISTANCE, "full"])
                 .scene

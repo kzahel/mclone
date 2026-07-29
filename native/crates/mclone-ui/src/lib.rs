@@ -2022,6 +2022,7 @@ pub enum GameUiAction {
     SetLeafDetail(GameLeafDetail),
     SetGrassDetail(GameGrassDetail),
     SetTerrainPresentation(GameTerrainPresentation),
+    SetDistantTerrainQuality(GameDistantTerrainQuality),
     SetFogSettings(GameFogSettings),
     ToggleFullbright,
     TogglePlayerCollisionBox,
@@ -2262,6 +2263,66 @@ impl GameTerrainPresentation {
         match self {
             Self::ExactOnly => "Off",
             Self::Experimental => "Experimental",
+        }
+    }
+}
+
+/// Player-facing render-density policy for the procedural distant horizon.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GameDistantTerrainQuality {
+    #[default]
+    Quality,
+    Balanced,
+    Performance,
+    Adaptive,
+}
+
+impl GameDistantTerrainQuality {
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Quality => Self::Balanced,
+            Self::Balanced => Self::Performance,
+            Self::Performance => Self::Adaptive,
+            Self::Adaptive => Self::Quality,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Quality => "Quality",
+            Self::Balanced => "Balanced",
+            Self::Performance => "Performance",
+            Self::Adaptive => "Adaptive",
+        }
+    }
+
+    pub fn display_label(self, active_tier: Option<GameDistantTerrainActiveTier>) -> String {
+        if self == Self::Adaptive {
+            active_tier.map_or_else(
+                || self.label().to_owned(),
+                |active| format!("{} ({})", self.label(), active.label()),
+            )
+        } else {
+            self.label().to_owned()
+        }
+    }
+}
+
+/// Current fixed tier selected by the adaptive distant-horizon controller.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum GameDistantTerrainActiveTier {
+    #[default]
+    Quality,
+    Balanced,
+    Performance,
+}
+
+impl GameDistantTerrainActiveTier {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Quality => "Quality",
+            Self::Balanced => "Balanced",
+            Self::Performance => "Performance",
         }
     }
 }
@@ -2600,6 +2661,10 @@ pub struct GameUiRenderState {
     pub grass_detail: GameGrassDetail,
     pub terrain_presentation: GameTerrainPresentation,
     pub terrain_presentation_available: bool,
+    /// `None` represents an explicit diagnostic curve outside the player
+    /// Quality/Balanced/Performance/Adaptive policy.
+    pub distant_terrain_quality: Option<GameDistantTerrainQuality>,
+    pub distant_terrain_active_tier: Option<GameDistantTerrainActiveTier>,
     pub fog: GameFogSettings,
     pub force_fullbright: bool,
     pub player_collision_box_visible: bool,
@@ -2650,6 +2715,8 @@ impl Default for GameUiRenderState {
             grass_detail: GameGrassDetail::Off,
             terrain_presentation: GameTerrainPresentation::ExactOnly,
             terrain_presentation_available: true,
+            distant_terrain_quality: Some(GameDistantTerrainQuality::Quality),
+            distant_terrain_active_tier: Some(GameDistantTerrainActiveTier::Quality),
             fog: GameFogSettings::default(),
             force_fullbright: false,
             player_collision_box_visible: false,

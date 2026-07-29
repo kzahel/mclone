@@ -469,6 +469,9 @@ impl McloneSceneHost {
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
             ),
+            distant_terrain_quality_preference: game_distant_terrain_quality(
+                scene.startup.terrain_lod,
+            ),
             fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
             pending_restored_asset_pack_selection: None,
@@ -678,6 +681,9 @@ impl McloneSceneHost {
             graphics_preference_error: None,
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
+            ),
+            distant_terrain_quality_preference: game_distant_terrain_quality(
+                scene.startup.terrain_lod,
             ),
             fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
@@ -970,6 +976,9 @@ impl McloneSceneHost {
             graphics_preference_error: None,
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
+            ),
+            distant_terrain_quality_preference: game_distant_terrain_quality(
+                scene.startup.terrain_lod,
             ),
             fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
@@ -6258,6 +6267,10 @@ impl ClientExperienceSettingsHost for McloneSceneHost {
 
     fn set_terrain_presentation(&mut self, presentation: GameTerrainPresentation) -> Result<()> {
         self.request_terrain_presentation(presentation)
+    }
+
+    fn set_distant_terrain_quality(&mut self, quality: GameDistantTerrainQuality) -> Result<()> {
+        self.request_distant_terrain_quality(quality)
     }
 
     fn set_fog_settings(&mut self, settings: GameFogSettings) -> Result<()> {

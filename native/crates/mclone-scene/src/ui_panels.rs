@@ -632,6 +632,8 @@ impl McloneSceneHost {
             grass_detail: game_grass_detail(self.render_options.grass_detail),
             terrain_presentation: self.terrain_presentation_preference(),
             terrain_presentation_available: self.terrain_presentation_supported(),
+            distant_terrain_quality: self.distant_terrain_quality_preference(),
+            distant_terrain_active_tier: self.distant_terrain_active_tier(),
             fog: self.fog_settings,
             force_fullbright: self.render_options.force_fullbright,
             player_collision_box_visible: self.player_collision_box_visible,

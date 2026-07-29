@@ -2930,6 +2930,7 @@ impl GameUiHost {
             | GameUiAction::SetLeafDetail(_)
             | GameUiAction::SetGrassDetail(_)
             | GameUiAction::SetTerrainPresentation(_)
+            | GameUiAction::SetDistantTerrainQuality(_)
             | GameUiAction::SetFogSettings(_)
             | GameUiAction::ToggleAssetPack(_)
             | GameUiAction::CycleTexturePresentation
@@ -3169,6 +3170,7 @@ const UI_V2_OPTIONS_WORLD_RENDER_SCALE: UiWidgetId = UiWidgetId(146);
 const UI_V2_OPTIONS_LEAF_DETAIL: UiWidgetId = UiWidgetId(147);
 const UI_V2_OPTIONS_GRASS_DETAIL: UiWidgetId = UiWidgetId(154);
 const UI_V2_OPTIONS_TERRAIN_PRESENTATION: UiWidgetId = UiWidgetId(155);
+const UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY: UiWidgetId = UiWidgetId(173);
 const UI_V2_OPTIONS_FOG_SUBMENU: UiWidgetId = UiWidgetId(156);
 const UI_V2_FOG_MODE: UiWidgetId = UiWidgetId(157);
 const UI_V2_FOG_VISIBILITY: UiWidgetId = UiWidgetId(158);
@@ -4020,6 +4022,25 @@ fn options_category_rows(
                     .action(GameUiAction::SetTerrainPresentation(
                         state.terrain_presentation.next(),
                     )),
+                ),
+                (
+                    20.0,
+                    UiWidget::cycle(
+                        UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY,
+                        ph,
+                        "Distant Quality",
+                        state.distant_terrain_quality.map_or_else(
+                            || "Custom".to_owned(),
+                            |quality| quality.display_label(state.distant_terrain_active_tier),
+                        ),
+                    )
+                    .action(GameUiAction::SetDistantTerrainQuality(
+                        state.distant_terrain_quality.unwrap_or_default().next(),
+                    ))
+                    .enabled(
+                        state.terrain_presentation == crate::GameTerrainPresentation::Experimental
+                            && state.terrain_presentation_available,
+                    ),
                 ),
                 (
                     20.0,

@@ -6,8 +6,8 @@ use crate::client_session_policy::{
 };
 use mclone_input::TouchControlsMode;
 use mclone_ui::{
-    DebugActorTool, GameAuxiliarySplitMode, GameCollisionMode, GameFogSettings,
-    GameFramePacingMode, GameGrassDetail, GameLeafDetail, GameLocalPlayGuestInput,
+    DebugActorTool, GameAuxiliarySplitMode, GameCollisionMode, GameDistantTerrainQuality,
+    GameFogSettings, GameFramePacingMode, GameGrassDetail, GameLeafDetail, GameLocalPlayGuestInput,
     GameLocalPlayLayout, GameLocalPlayState, GameMovementMode, GamePlayerModel, GameScenarioId,
     GameSimulationCadence, GameStorageAction, GameTerrainPresentation, GameTouchSettings,
     GameTravelAssistMode, GameTurnMode, GameUiAction, GameUiRenderState, GameWorldRenderScaleMode,
@@ -152,6 +152,7 @@ impl ClientExperienceController {
             | GameUiAction::SetLeafDetail(_)
             | GameUiAction::SetGrassDetail(_)
             | GameUiAction::SetTerrainPresentation(_)
+            | GameUiAction::SetDistantTerrainQuality(_)
             | GameUiAction::SetFogSettings(_)
             | GameUiAction::ToggleFullbright
             | GameUiAction::TogglePlayerCollisionBox
@@ -786,6 +787,12 @@ impl ClientExperienceSettingsController {
                     ClientExperienceSettingEffect::SetTerrainPresentation(presentation),
                 );
             }
+            GameUiAction::SetDistantTerrainQuality(quality) => {
+                self.state.distant_terrain_quality = Some(quality);
+                effects.setting_effects.push(
+                    ClientExperienceSettingEffect::SetDistantTerrainQuality(quality),
+                );
+            }
             GameUiAction::SetFogSettings(settings) => {
                 self.state.fog = settings.normalized();
                 effects
@@ -1287,6 +1294,7 @@ pub struct ClientExperienceSettingsState {
     pub leaf_detail: GameLeafDetail,
     pub grass_detail: GameGrassDetail,
     pub terrain_presentation: GameTerrainPresentation,
+    pub distant_terrain_quality: Option<GameDistantTerrainQuality>,
     pub fog: GameFogSettings,
     pub force_fullbright: bool,
     pub player_collision_box_visible: bool,
@@ -1332,6 +1340,7 @@ impl From<GameUiRenderState> for ClientExperienceSettingsState {
             leaf_detail: state.leaf_detail,
             grass_detail: state.grass_detail,
             terrain_presentation: state.terrain_presentation,
+            distant_terrain_quality: state.distant_terrain_quality,
             fog: state.fog.normalized(),
             force_fullbright: state.force_fullbright,
             player_collision_box_visible: state.player_collision_box_visible,
@@ -1587,6 +1596,7 @@ pub enum ClientExperienceSettingEffect {
     SetLeafDetail(GameLeafDetail),
     SetGrassDetail(GameGrassDetail),
     SetTerrainPresentation(GameTerrainPresentation),
+    SetDistantTerrainQuality(GameDistantTerrainQuality),
     SetFogSettings(GameFogSettings),
     SetFullbright(bool),
     SetPlayerCollisionBoxVisible(bool),
@@ -1761,6 +1771,9 @@ pub fn client_experience_action_kind(action: GameUiAction) -> ClientExperienceAc
         GameUiAction::SetLeafDetail(_) => ClientExperienceActionKind::SetLeafDetail,
         GameUiAction::SetGrassDetail(_) => ClientExperienceActionKind::SetGrassDetail,
         GameUiAction::SetTerrainPresentation(_) => {
+            ClientExperienceActionKind::SetTerrainPresentation
+        }
+        GameUiAction::SetDistantTerrainQuality(_) => {
             ClientExperienceActionKind::SetTerrainPresentation
         }
         GameUiAction::SetFogSettings(_) => ClientExperienceActionKind::SetFogSettings,
@@ -2374,6 +2387,21 @@ mod tests {
             effects.setting_effects,
             vec![ClientExperienceSettingEffect::SetTerrainPresentation(
                 GameTerrainPresentation::Experimental
+            )]
+        );
+
+        let effects = settings.apply_ui_action(
+            GameUiAction::SetDistantTerrainQuality(GameDistantTerrainQuality::Adaptive),
+            ClientExperienceSettingsProfile::default(),
+        );
+        assert_eq!(
+            settings.state().distant_terrain_quality,
+            Some(GameDistantTerrainQuality::Adaptive)
+        );
+        assert_eq!(
+            effects.setting_effects,
+            vec![ClientExperienceSettingEffect::SetDistantTerrainQuality(
+                GameDistantTerrainQuality::Adaptive
             )]
         );
 

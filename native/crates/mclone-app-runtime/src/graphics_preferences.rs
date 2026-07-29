@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use mclone_ui::{
-    GameFogColorMode, GameFogMode, GameFogSettings, GameFogWeatherInfluence, GameGrassDetail,
-    GameLeafDetail, GameTerrainPresentation,
+    GameDistantTerrainQuality, GameFogColorMode, GameFogMode, GameFogSettings,
+    GameFogWeatherInfluence, GameGrassDetail, GameLeafDetail, GameTerrainPresentation,
 };
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +19,7 @@ pub struct ClientGraphicsPreferences {
     pub leaf_detail: GameLeafDetail,
     pub grass_detail: GameGrassDetail,
     pub terrain_presentation: GameTerrainPresentation,
+    pub distant_terrain_quality: GameDistantTerrainQuality,
     pub fog: GameFogSettings,
 }
 
@@ -58,6 +59,7 @@ struct StoredGraphicsPreferences {
     leaf_detail: StoredLeafDetail,
     grass_detail: StoredGrassDetail,
     terrain_presentation: StoredTerrainPresentation,
+    distant_terrain_quality: StoredDistantTerrainQuality,
     fog: StoredFogSettings,
 }
 
@@ -77,6 +79,12 @@ impl From<ClientGraphicsPreferences> for StoredGraphicsPreferences {
             terrain_presentation: match value.terrain_presentation {
                 GameTerrainPresentation::ExactOnly => StoredTerrainPresentation::ExactOnly,
                 GameTerrainPresentation::Experimental => StoredTerrainPresentation::Experimental,
+            },
+            distant_terrain_quality: match value.distant_terrain_quality {
+                GameDistantTerrainQuality::Quality => StoredDistantTerrainQuality::Quality,
+                GameDistantTerrainQuality::Balanced => StoredDistantTerrainQuality::Balanced,
+                GameDistantTerrainQuality::Performance => StoredDistantTerrainQuality::Performance,
+                GameDistantTerrainQuality::Adaptive => StoredDistantTerrainQuality::Adaptive,
             },
             fog: StoredFogSettings::from(value.fog),
         }
@@ -99,6 +107,12 @@ impl From<StoredGraphicsPreferences> for ClientGraphicsPreferences {
             terrain_presentation: match value.terrain_presentation {
                 StoredTerrainPresentation::ExactOnly => GameTerrainPresentation::ExactOnly,
                 StoredTerrainPresentation::Experimental => GameTerrainPresentation::Experimental,
+            },
+            distant_terrain_quality: match value.distant_terrain_quality {
+                StoredDistantTerrainQuality::Quality => GameDistantTerrainQuality::Quality,
+                StoredDistantTerrainQuality::Balanced => GameDistantTerrainQuality::Balanced,
+                StoredDistantTerrainQuality::Performance => GameDistantTerrainQuality::Performance,
+                StoredDistantTerrainQuality::Adaptive => GameDistantTerrainQuality::Adaptive,
             },
             fog: value.fog.into(),
         }
@@ -129,6 +143,16 @@ enum StoredTerrainPresentation {
     #[default]
     ExactOnly,
     Experimental,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum StoredDistantTerrainQuality {
+    #[default]
+    Quality,
+    Balanced,
+    Performance,
+    Adaptive,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -388,6 +412,10 @@ mod tests {
             GameTerrainPresentation::ExactOnly
         );
         assert_eq!(
+            ClientGraphicsPreferences::default().distant_terrain_quality,
+            GameDistantTerrainQuality::Quality
+        );
+        assert_eq!(
             ClientGraphicsPreferences::default().fog,
             GameFogSettings::default()
         );
@@ -400,6 +428,7 @@ mod tests {
             leaf_detail: GameLeafDetail::Bushy,
             grass_detail: GameGrassDetail::Lush,
             terrain_presentation: GameTerrainPresentation::Experimental,
+            distant_terrain_quality: GameDistantTerrainQuality::Adaptive,
             fog: GameFogSettings {
                 mode: GameFogMode::GroundHaze,
                 visibility_blocks: 12_288.0,
@@ -445,6 +474,12 @@ mod tests {
         );
         assert!(
             ClientGraphicsPreferences::from_json(
+                r#"{"schema":1,"preferences":{"distantTerrainQuality":"cinematic"}}"#
+            )
+            .is_err()
+        );
+        assert!(
+            ClientGraphicsPreferences::from_json(
                 r#"{"schema":1,"preferences":{"fog":{"mode":"volumetric"}}}"#
             )
             .is_err()
@@ -473,6 +508,7 @@ mod tests {
             leaf_detail: GameLeafDetail::Bushy,
             grass_detail: GameGrassDetail::Ultra,
             terrain_presentation: GameTerrainPresentation::Experimental,
+            distant_terrain_quality: GameDistantTerrainQuality::Performance,
             fog: GameFogSettings {
                 mode: GameFogMode::Classic,
                 classic_start: 0.6,

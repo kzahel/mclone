@@ -18,8 +18,10 @@ use mclone_terrain_view::{
 use mclone_worldgen::terrain_preview::{TerrainPreviewContentStage, TerrainPreviewProfile};
 
 use crate::{
-    GameTerrainPresentation, McloneSceneHost, SceneTerrainTopologyAdaptationDiagnostics,
-    WorldInstanceId, engine_terrain_presentation, terrain_topology::TerrainTopologyController,
+    GameDistantTerrainActiveTier, GameDistantTerrainQuality, GameTerrainPresentation,
+    McloneSceneHost, SceneTerrainTopologyAdaptationDiagnostics, SceneTerrainTopologyTier,
+    WorldInstanceId, engine_distant_terrain_quality, engine_terrain_presentation,
+    terrain_topology::TerrainTopologyController,
 };
 
 pub(crate) type SceneTerrainVegetationExecutorFactory =
@@ -256,6 +258,24 @@ impl SceneTerrainViewState {
         self.lod
     }
 
+    pub(crate) fn reconfigure_topology(&mut self, lod: TerrainLodSettings) -> Result<()> {
+        let mut expected = self.lod;
+        expected.topology = lod.topology;
+        expected.topology_adaptation = lod.topology_adaptation;
+        if expected != lod {
+            bail!("live distant-quality changes may only alter topology and adaptation");
+        }
+        let topology = scene_terrain_topology(lod)?;
+        self.engine
+            .set_topology(topology)
+            .map_err(anyhow::Error::msg)
+            .context("switch live distant-terrain topology")?;
+        self.lod = lod;
+        self.topology_controller = TerrainTopologyController::new(lod);
+        self.diagnostics.topology_adaptation = self.topology_controller.diagnostics();
+        Ok(())
+    }
+
     pub(crate) fn observe_frame_budget(
         &mut self,
         signal: mclone_app_runtime::frame_pipeline_accounting::FramePipelineBudgetSignal,
@@ -423,6 +443,67 @@ impl McloneSceneHost {
         Ok(())
     }
 
+    pub const fn distant_terrain_quality_preference(&self) -> Option<GameDistantTerrainQuality> {
+        self.distant_terrain_quality_preference
+    }
+
+    pub fn distant_terrain_active_tier(&self) -> Option<GameDistantTerrainActiveTier> {
+        let active = self
+            .terrain_view
+            .as_ref()
+            .map(|view| view.diagnostics().topology_adaptation.active_tier)
+            .or_else(|| {
+                self.distant_terrain_quality_preference
+                    .map(|quality| match quality {
+                        GameDistantTerrainQuality::Quality
+                        | GameDistantTerrainQuality::Adaptive => SceneTerrainTopologyTier::Quality,
+                        GameDistantTerrainQuality::Balanced => SceneTerrainTopologyTier::Balanced,
+                        GameDistantTerrainQuality::Performance => {
+                            SceneTerrainTopologyTier::Performance
+                        }
+                    })
+            })?;
+        match active {
+            SceneTerrainTopologyTier::Quality => Some(GameDistantTerrainActiveTier::Quality),
+            SceneTerrainTopologyTier::Balanced => Some(GameDistantTerrainActiveTier::Balanced),
+            SceneTerrainTopologyTier::Performance => {
+                Some(GameDistantTerrainActiveTier::Performance)
+            }
+            SceneTerrainTopologyTier::Explicit => None,
+        }
+    }
+
+    fn selected_terrain_lod_settings(&self) -> Result<TerrainLodSettings> {
+        let lod = self.active_world.scene.startup.terrain_lod;
+        self.distant_terrain_quality_preference
+            .map_or(lod, |quality| engine_distant_terrain_quality(quality, lod))
+            .validated()
+    }
+
+    pub fn request_distant_terrain_quality(
+        &mut self,
+        quality: GameDistantTerrainQuality,
+    ) -> Result<()> {
+        if self.distant_terrain_quality_preference == Some(quality) {
+            return Ok(());
+        }
+        let lod =
+            engine_distant_terrain_quality(quality, self.active_world.scene.startup.terrain_lod)
+                .validated()?;
+        if let Some(terrain_view) = self.terrain_view.as_mut() {
+            terrain_view.reconfigure_topology(lod)?;
+        }
+        self.distant_terrain_quality_preference = Some(quality);
+        self.persist_graphics_preferences();
+        log::info!(
+            "distant terrain quality set to {}; active={}",
+            quality.label(),
+            self.distant_terrain_active_tier()
+                .map_or("custom", GameDistantTerrainActiveTier::label),
+        );
+        Ok(())
+    }
+
     pub(crate) fn prepare_terrain_view_for_frame(
         &mut self,
         device: &wgpu::Device,
@@ -445,7 +526,7 @@ impl McloneSceneHost {
                 runtime.client().topology()
             });
         let ready_columns = self.active_world.draw.traversal_ready_columns_snapshot();
-        let lod = self.active_world.scene.startup.terrain_lod.validated()?;
+        let lod = self.selected_terrain_lod_settings()?;
         if self
             .terrain_view
             .as_ref()
@@ -664,6 +745,7 @@ fn terrain_exact_center_ready(ready_columns: &BTreeSet<ChunkPos>, focus: [f64; 3
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game_distant_terrain_quality;
 
     #[test]
     fn live_source_uses_world_identity_as_generation() {
@@ -738,5 +820,56 @@ mod tests {
                 },
             ) < 40_000.0
         );
+    }
+
+    #[test]
+    fn player_distant_quality_changes_only_topology_policy() {
+        use mclone_app_runtime::startup_args::{
+            TerrainLodTopologyAdaptation, TerrainLodTopologyCurve,
+        };
+
+        let base = TerrainLodSettings {
+            level_count: 8,
+            base_sample_spacing: 2,
+            trees_enabled: false,
+            textures_enabled: false,
+            max_distance_blocks: Some(32_768.0),
+            ..TerrainLodSettings::default()
+        };
+        for (quality, topology, adaptation) in [
+            (
+                GameDistantTerrainQuality::Quality,
+                TerrainLodTopologyCurve::Quality,
+                TerrainLodTopologyAdaptation::Off,
+            ),
+            (
+                GameDistantTerrainQuality::Balanced,
+                TerrainLodTopologyCurve::Balanced,
+                TerrainLodTopologyAdaptation::Off,
+            ),
+            (
+                GameDistantTerrainQuality::Performance,
+                TerrainLodTopologyCurve::Performance,
+                TerrainLodTopologyAdaptation::Off,
+            ),
+            (
+                GameDistantTerrainQuality::Adaptive,
+                TerrainLodTopologyCurve::Quality,
+                TerrainLodTopologyAdaptation::Auto,
+            ),
+        ] {
+            let selected = engine_distant_terrain_quality(quality, base);
+            assert_eq!(selected.topology, topology);
+            assert_eq!(selected.topology_adaptation, adaptation);
+            assert_eq!(
+                TerrainLodSettings {
+                    topology: base.topology,
+                    topology_adaptation: base.topology_adaptation,
+                    ..selected
+                },
+                base
+            );
+            assert_eq!(game_distant_terrain_quality(selected), Some(quality));
+        }
     }
 }

@@ -180,15 +180,16 @@ use mclone_server::{SimulationCadenceConfig, WorkerFrameMetrics};
 use mclone_ui::{
     Color, DEFAULT_JOIN_REMOTE_ADDR, DebugActorTool, DebugOverlay, FlatHotbarOverlay, FlatHud,
     FlatHudDebugOverlay, GameAuxiliarySplitMode, GameCollisionMode, GameDeathCause,
-    GameFlatPresentationState, GameFogSettings, GameFramePacingMode, GameGrassDetail,
-    GameLeafDetail, GameLocalPlayControllerFamily, GameLocalPlayGuestInput, GameLocalPlayState,
-    GameMovementMode, GamePlayerModel, GameScreen, GameSimulationCadence, GameTerrainPresentation,
-    GameTouchSettings, GameTravelAssistMode, GameTurnMode, GameUiAction, GameUiHost,
-    GameUiRenderState, GameWorldRenderScaleMode, GameXrRenderMode, GameXrRenderPathState,
-    GameXrRenderTransitionState, GameXrTurnMode, GamepadHudOverlay, GuiDrawList, GuiKey, GuiScale,
-    LoadingProgressOverlay, Point, Rect, StatusOverlay, StorageProfileBackend,
-    StorageProfileUiState, TouchOverlay, UiDebugSnapshot, UiDrawCacheStats, UiPanelRevision,
-    WorldCatalogUiStatus, render_loading_progress_overlay, render_status_overlay,
+    GameDistantTerrainActiveTier, GameDistantTerrainQuality, GameFlatPresentationState,
+    GameFogSettings, GameFramePacingMode, GameGrassDetail, GameLeafDetail,
+    GameLocalPlayControllerFamily, GameLocalPlayGuestInput, GameLocalPlayState, GameMovementMode,
+    GamePlayerModel, GameScreen, GameSimulationCadence, GameTerrainPresentation, GameTouchSettings,
+    GameTravelAssistMode, GameTurnMode, GameUiAction, GameUiHost, GameUiRenderState,
+    GameWorldRenderScaleMode, GameXrRenderMode, GameXrRenderPathState, GameXrRenderTransitionState,
+    GameXrTurnMode, GamepadHudOverlay, GuiDrawList, GuiKey, GuiScale, LoadingProgressOverlay,
+    Point, Rect, StatusOverlay, StorageProfileBackend, StorageProfileUiState, TouchOverlay,
+    UiDebugSnapshot, UiDrawCacheStats, UiPanelRevision, WorldCatalogUiStatus,
+    render_loading_progress_overlay, render_status_overlay,
 };
 
 mod asset_replacement;
@@ -266,6 +267,51 @@ pub(crate) const fn game_terrain_presentation(
             GameTerrainPresentation::Experimental
         }
     }
+}
+
+pub(crate) const fn game_distant_terrain_quality(
+    lod: mclone_app_runtime::startup_args::TerrainLodSettings,
+) -> Option<GameDistantTerrainQuality> {
+    use mclone_app_runtime::startup_args::{
+        TerrainLodTopologyAdaptation as Adaptation, TerrainLodTopologyCurve as Curve,
+    };
+
+    match (lod.topology, lod.topology_adaptation) {
+        (Curve::Quality, Adaptation::Off) => Some(GameDistantTerrainQuality::Quality),
+        (Curve::Balanced, Adaptation::Off) => Some(GameDistantTerrainQuality::Balanced),
+        (Curve::Performance, Adaptation::Off) => Some(GameDistantTerrainQuality::Performance),
+        (Curve::Quality, Adaptation::Auto) => Some(GameDistantTerrainQuality::Adaptive),
+        _ => None,
+    }
+}
+
+pub(crate) const fn engine_distant_terrain_quality(
+    quality: GameDistantTerrainQuality,
+    mut lod: mclone_app_runtime::startup_args::TerrainLodSettings,
+) -> mclone_app_runtime::startup_args::TerrainLodSettings {
+    use mclone_app_runtime::startup_args::{
+        TerrainLodTopologyAdaptation as Adaptation, TerrainLodTopologyCurve as Curve,
+    };
+
+    match quality {
+        GameDistantTerrainQuality::Quality => {
+            lod.topology = Curve::Quality;
+            lod.topology_adaptation = Adaptation::Off;
+        }
+        GameDistantTerrainQuality::Balanced => {
+            lod.topology = Curve::Balanced;
+            lod.topology_adaptation = Adaptation::Off;
+        }
+        GameDistantTerrainQuality::Performance => {
+            lod.topology = Curve::Performance;
+            lod.topology_adaptation = Adaptation::Off;
+        }
+        GameDistantTerrainQuality::Adaptive => {
+            lod.topology = Curve::Quality;
+            lod.topology_adaptation = Adaptation::Auto;
+        }
+    }
+    lod
 }
 
 pub use comfort::*;
@@ -833,6 +879,7 @@ pub struct McloneSceneHost {
     graphics_preference_storage: Option<Box<dyn ClientGraphicsPreferenceStorage>>,
     graphics_preference_error: Option<String>,
     terrain_presentation_preference: GameTerrainPresentation,
+    distant_terrain_quality_preference: Option<GameDistantTerrainQuality>,
     fog_settings: GameFogSettings,
     pending_leaf_detail: Option<mclone_mesh::LeafDetail>,
     pending_restored_asset_pack_selection:

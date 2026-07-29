@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
-    GameAuxiliarySplitMode, GameFlatPresentationState, GameFogMode, GameFogSettings,
-    GameGrassDetail, GameLeafDetail, GameLocalPlayControllerFamily, GameLocalPlayGuestInput,
-    GameLocalPlayLayout, GameLocalPlayState, GameTerrainPresentation, GameWorldRenderScaleMode,
-    GameXrRenderMode, GameXrRenderModeSet, GameXrRenderPathState, GameXrRenderTransitionState,
+    GameAuxiliarySplitMode, GameDistantTerrainActiveTier, GameDistantTerrainQuality,
+    GameFlatPresentationState, GameFogMode, GameFogSettings, GameGrassDetail, GameLeafDetail,
+    GameLocalPlayControllerFamily, GameLocalPlayGuestInput, GameLocalPlayLayout,
+    GameLocalPlayState, GameTerrainPresentation, GameWorldRenderScaleMode, GameXrRenderMode,
+    GameXrRenderModeSet, GameXrRenderPathState, GameXrRenderTransitionState,
 };
 
 #[test]
@@ -599,6 +600,64 @@ fn graphics_options_show_and_cycle_distant_terrain() {
             .widget(UI_V2_OPTIONS_TERRAIN_PRESENTATION)
             .and_then(|widget| widget.value.as_deref()),
         Some("Experimental (Unavailable)")
+    );
+}
+
+#[test]
+fn graphics_options_cycle_live_distant_quality_and_show_adaptive_tier() {
+    let mut surface = UiSurface::new();
+    surface.set_screen(Some(UiScreenId::OptionsCategory {
+        parent: GameOptionsParent::Pause,
+        category: GameOptionsCategory::Graphics,
+    }));
+    surface.set_scale(GuiScale::from_pixels(960, 540));
+    let state = GameUiRenderState {
+        terrain_presentation: GameTerrainPresentation::Experimental,
+        distant_terrain_quality: Some(GameDistantTerrainQuality::Adaptive),
+        distant_terrain_active_tier: Some(GameDistantTerrainActiveTier::Balanced),
+        ..GameUiRenderState::default()
+    };
+    surface.set_render_state(state);
+
+    let quality = surface
+        .layout()
+        .widget(UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY)
+        .expect("distant quality row")
+        .clone();
+    assert_eq!(quality.value.as_deref(), Some("Adaptive (Balanced)"));
+    assert!(quality.enabled);
+    assert!(surface.pointer_down(point_in(quality.rect), state));
+    assert_eq!(
+        surface.pointer_up(point_in(quality.rect), state).1,
+        Some(GameUiAction::SetDistantTerrainQuality(
+            GameDistantTerrainQuality::Quality,
+        ))
+    );
+
+    let off = GameUiRenderState {
+        terrain_presentation: GameTerrainPresentation::ExactOnly,
+        ..state
+    };
+    surface.set_render_state(off);
+    assert!(
+        !surface
+            .layout()
+            .widget(UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY)
+            .expect("disabled distant quality row")
+            .enabled
+    );
+
+    let unavailable = GameUiRenderState {
+        terrain_presentation_available: false,
+        ..state
+    };
+    surface.set_render_state(unavailable);
+    assert!(
+        !surface
+            .layout()
+            .widget(UI_V2_OPTIONS_DISTANT_TERRAIN_QUALITY)
+            .expect("unavailable distant quality row")
+            .enabled
     );
 }
 

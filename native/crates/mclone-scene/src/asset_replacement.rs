@@ -267,6 +267,14 @@ impl McloneSceneHost {
                 {
                     self.request_terrain_presentation(preferences.terrain_presentation)?;
                 }
+                if !self
+                    .active_world
+                    .scene
+                    .startup
+                    .terrain_lod_topology_explicit
+                {
+                    self.request_distant_terrain_quality(preferences.distant_terrain_quality)?;
+                }
                 let mut fog = preferences.fog.normalized();
                 if let Some(mode) = self.active_world.scene.startup.fog_mode_override {
                     fog.mode = mode;
@@ -562,6 +570,9 @@ impl McloneSceneHost {
             leaf_detail: game_leaf_detail(self.active_assets.mesh.catalog.leaf_detail()),
             grass_detail: game_grass_detail(self.render_options.grass_detail),
             terrain_presentation: self.terrain_presentation_preference(),
+            distant_terrain_quality: self
+                .distant_terrain_quality_preference()
+                .unwrap_or_default(),
             fog: self.fog_settings,
         };
         if let Some(storage) = self.graphics_preference_storage.as_ref() {
