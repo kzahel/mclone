@@ -173,6 +173,8 @@ Options:
                      Select the shared indexed-grid horizon path.
   --terrain-lod-tree-batching true|false
                      Batch visible proxy trees by procedural level.
+  --terrain-lod-prepared-vertices true|false
+                     Select prepared indexed horizon vertices.
   --adaptive-chunk-publication-budget true|false
                      Add --adaptive-chunk-publication-budget VALUE to startup
                      argv for local integrated worlds.
@@ -586,7 +588,7 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
-        --chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--adaptive-chunk-publication-budget|--world-dir|--world-root)
+        --chunk-x|--chunk-z|--render-distance|--render-compile-workers|--render-compile-max-pending-jobs|--render-compile-capacity|--movement-speed-multiplier|--day-time|--lighting|--section-occlusion|--fullbright|--fog-mode|--terrain-lod-levels|--terrain-lod-base-spacing|--terrain-lod-trees|--terrain-lod-textures|--terrain-lod-distance|--terrain-lod-indexed|--terrain-lod-tree-batching|--terrain-lod-prepared-vertices|--adaptive-chunk-publication-budget|--world-dir|--world-root)
             require_arg "$1" "${2:-}"
             STARTUP_ARGV+=("$1" "$2")
             shift 2
@@ -1521,7 +1523,7 @@ if [[ -n "$PERF_SECONDS" ]]; then
         mclone_die "Android XR frozen-render fixed-view receipt was not seen; see $LOG_PATH"
     fi
     mkdir -p "$(dirname "$PERF_SUMMARY_PATH")"
-    grep -E "MCLONE_ANDROID_XR_PERF_(FIXED_VIEW|START|SETTLED|SUMMARY|FRAME_PIPELINE|QUEUE|PEER|STAGE|HEADROOM|CPU_BLOCKED|HORIZON|HORIZON_SUBMISSION|PERSISTENCE|DETAIL|PUBLICATION|STAGES|LOCOMOTION|LOCOMOTION_COMMAND|LOCOMOTION_INTEREST_COMMAND|TERRAIN|TERRAIN_RUNTIME|TERRAIN_EYE_SPLIT|GPU_SYNC_MAX|UPLOAD_APPLY_MAX|TERRAIN_PREP|OVERLAP|MULTIVIEW|UPLOAD_MAX|UPLOAD_PHASE_MAX|RECORD_CACHE|RUNTIME_MAX|UPDATE_APPLY_MAX|QUEUE_MAX|LIGHT_OWNERSHIP|LIGHT_MAILBOX|COMPILE_MAX|UPLOAD_LAST|DRAW|WORST_FRAME|WORST_FRAME_LOCOMOTION|WORST_FRAME_LOCOMOTION_COMMAND|WORST_FRAME_LOCOMOTION_INTEREST_COMMAND|WORST_FRAME_BUDGET|WORST_FRAME_TERRAIN|WORST_FRAME_RUNTIME|WORST_FRAME_GPU_SYNC|WORST_FRAME_UPLOAD_APPLY|WORST_FRAME_UPDATE_APPLY|WORST_FRAME_UPLOAD)([[:space:]]|$)|MCLONE_ANDROID_XR_PERF_METRICS(_WINDOW_START)?[[:space:]]" "$LOG_PATH" \
+    grep -E "MCLONE_ANDROID_XR_PERF_(FIXED_VIEW|START|SETTLED|SUMMARY|FRAME_PIPELINE|QUEUE|PEER|STAGE|HEADROOM|CPU_BLOCKED|HORIZON|HORIZON_SUBMISSION|HORIZON_PREPARED|PERSISTENCE|DETAIL|PUBLICATION|STAGES|LOCOMOTION|LOCOMOTION_COMMAND|LOCOMOTION_INTEREST_COMMAND|TERRAIN|TERRAIN_RUNTIME|TERRAIN_EYE_SPLIT|GPU_SYNC_MAX|UPLOAD_APPLY_MAX|TERRAIN_PREP|OVERLAP|MULTIVIEW|UPLOAD_MAX|UPLOAD_PHASE_MAX|RECORD_CACHE|RUNTIME_MAX|UPDATE_APPLY_MAX|QUEUE_MAX|LIGHT_OWNERSHIP|LIGHT_MAILBOX|COMPILE_MAX|UPLOAD_LAST|DRAW|WORST_FRAME|WORST_FRAME_LOCOMOTION|WORST_FRAME_LOCOMOTION_COMMAND|WORST_FRAME_LOCOMOTION_INTEREST_COMMAND|WORST_FRAME_BUDGET|WORST_FRAME_TERRAIN|WORST_FRAME_RUNTIME|WORST_FRAME_GPU_SYNC|WORST_FRAME_UPLOAD_APPLY|WORST_FRAME_UPDATE_APPLY|WORST_FRAME_UPLOAD)([[:space:]]|$)|MCLONE_ANDROID_XR_PERF_METRICS(_WINDOW_START)?[[:space:]]" "$LOG_PATH" \
         | tail -n 160 > "$PERF_SUMMARY_PATH"
     mclone_note "Perf summary: $PERF_SUMMARY_PATH"
 fi

@@ -59,6 +59,10 @@ pub struct SceneTerrainViewDiagnostics {
     pub drawn_tree_tiles: u32,
     pub drawn_tree_instances: u32,
     pub indexed_geometry: bool,
+    pub prepared_vertices: bool,
+    pub prepared_vertex_dispatches: u32,
+    pub prepared_vertex_dispatches_total: u64,
+    pub prepared_vertex_fixed_bytes: u64,
     pub terrain_draw_calls: u32,
     pub tree_draw_calls: u32,
     pub tree_uniform_writes: u32,
@@ -139,6 +143,7 @@ impl SceneTerrainViewState {
                 render_cell_stride: scene_terrain_render_cell_stride(),
                 indexed_geometry: lod.indexed_geometry,
                 tree_batching: lod.tree_batching,
+                prepared_vertices: lod.prepared_vertices,
                 vegetation_enabled: lod.trees_enabled && vegetation_enabled,
                 color_profile,
             },
@@ -169,6 +174,7 @@ impl SceneTerrainViewState {
                 finest_sample_spacing: lod.base_sample_spacing,
                 textures_enabled: lod.textures_enabled,
                 indexed_geometry: lod.indexed_geometry,
+                prepared_vertices: lod.prepared_vertices,
                 tree_batching: lod.tree_batching,
                 ..Default::default()
             },
@@ -504,6 +510,10 @@ impl SceneTerrainViewState {
         self.diagnostics.drawn_tree_tiles = stats.drawn_tree_tiles;
         self.diagnostics.drawn_tree_instances = stats.drawn_tree_instances;
         self.diagnostics.indexed_geometry = stats.indexed_geometry;
+        self.diagnostics.prepared_vertices = stats.prepared_vertices;
+        self.diagnostics.prepared_vertex_dispatches = stats.prepared_vertex_dispatches;
+        self.diagnostics.prepared_vertex_dispatches_total = stats.prepared_vertex_dispatches_total;
+        self.diagnostics.prepared_vertex_fixed_bytes = stats.prepared_vertex_fixed_bytes;
         self.diagnostics.terrain_draw_calls = stats.terrain_draw_calls;
         self.diagnostics.tree_draw_calls = stats.tree_draw_calls;
         self.diagnostics.tree_uniform_writes = stats.tree_uniform_writes;

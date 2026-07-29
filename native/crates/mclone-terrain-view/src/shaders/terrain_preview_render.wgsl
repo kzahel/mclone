@@ -54,6 +54,16 @@ var<storage, read> reference_samples: array<TerrainPreviewSample>;
 @group(0) @binding(3)
 var<storage, read> normal_heights: array<f32>;
 
+struct TerrainPreparedVertex {
+    height_light: vec4<f32>,
+};
+
+@group(0) @binding(4)
+var<storage, read> prepared_vertices: array<TerrainPreparedVertex>;
+
+@group(3) @binding(0)
+var<storage, read_write> prepared_vertex_output: array<TerrainPreparedVertex>;
+
 struct TerrainPreviewMaterialUvs {
     values: array<vec4<f32>, 256>,
 };
@@ -627,20 +637,15 @@ fn sample_color(
     return terrain_color(sample, light);
 }
 
-fn terrain_sample_vertex(
+fn terrain_height_light(
     sample_x: u32,
     sample_z: u32,
     instance_index: u32,
-    view_index: u32,
-) -> VertexOutput {
+) -> vec2<f32> {
     let cells = u32(params.origin_spacing_cells.w);
     let cell_stride = max(terrain_render_cell_stride, 1u);
     let logical_x = i32(sample_x);
     let logical_z = i32(sample_z);
-    let index = sample_z * params.layer_samples_size.y + sample_x;
-    let sample = selected_sample(index, instance_index);
-    let reference = reference_samples[index];
-    let gpu = gpu_samples[index];
     let stitched_height = terrain_horizon_geometry_height(
         logical_x,
         logical_z,
@@ -648,7 +653,6 @@ fn terrain_sample_vertex(
         i32(cell_stride),
         instance_index,
     );
-
     let radius = sample_halo_radius();
     let cells_i = i32(cells);
     let cell_stride_i = i32(cell_stride);
@@ -737,7 +741,26 @@ fn terrain_sample_vertex(
         slope_z = mix(narrow_slope_z, wide_slope_z, coarse_footprint_weight);
     }
     let normal = normalize(vec3<f32>(-slope_x * 4.0, 1.0, -slope_z * 4.0));
-    let light = clamp(dot(normal, normalize(vec3<f32>(-0.45, 0.82, -0.35))) * 0.48 + 0.58, 0.34, 1.05);
+    let light = clamp(
+        dot(normal, normalize(vec3<f32>(-0.45, 0.82, -0.35))) * 0.48 + 0.58,
+        0.34,
+        1.05,
+    );
+    return vec2<f32>(stitched_height, light);
+}
+
+fn terrain_sample_vertex_with_height_light(
+    sample_x: u32,
+    sample_z: u32,
+    instance_index: u32,
+    view_index: u32,
+    stitched_height: f32,
+    light: f32,
+) -> VertexOutput {
+    let index = sample_z * params.layer_samples_size.y + sample_x;
+    let sample = selected_sample(index, instance_index);
+    let reference = reference_samples[index];
+    let gpu = gpu_samples[index];
 
     let world_x = params.origin_spacing_cells.x
         + i32(sample_x) * params.origin_spacing_cells.z;
@@ -813,6 +836,23 @@ fn terrain_sample_vertex(
     return out;
 }
 
+fn terrain_sample_vertex(
+    sample_x: u32,
+    sample_z: u32,
+    instance_index: u32,
+    view_index: u32,
+) -> VertexOutput {
+    let height_light = terrain_height_light(sample_x, sample_z, instance_index);
+    return terrain_sample_vertex_with_height_light(
+        sample_x,
+        sample_z,
+        instance_index,
+        view_index,
+        height_light.x,
+        height_light.y,
+    );
+}
+
 fn terrain_vertex(
     vertex_index: u32,
     instance_index: u32,
@@ -849,6 +889,46 @@ fn terrain_indexed_vertex(
     );
 }
 
+fn terrain_prepared_vertex(
+    vertex_index: u32,
+    instance_index: u32,
+    view_index: u32,
+) -> VertexOutput {
+    let cells = u32(params.origin_spacing_cells.w);
+    let cell_stride = max(terrain_render_cell_stride, 1u);
+    let vertices_per_axis = cells / cell_stride + 1u;
+    let sample_x = (vertex_index % vertices_per_axis) * cell_stride;
+    let sample_z = (vertex_index / vertices_per_axis) * cell_stride;
+    let prepared = prepared_vertices[vertex_index].height_light;
+    return terrain_sample_vertex_with_height_light(
+        sample_x,
+        sample_z,
+        instance_index,
+        view_index,
+        prepared.x,
+        prepared.y,
+    );
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn prepare_horizon_vertices(@builtin(global_invocation_id) id: vec3<u32>) {
+    let cells = u32(params.origin_spacing_cells.w);
+    let cell_stride = max(terrain_render_cell_stride, 1u);
+    let vertices_per_axis = cells / cell_stride + 1u;
+    if id.x >= vertices_per_axis || id.y >= vertices_per_axis {
+        return;
+    }
+    let sample_x = id.x * cell_stride;
+    let sample_z = id.y * cell_stride;
+    let height_light = terrain_height_light(sample_x, sample_z, 0u);
+    let index = id.y * vertices_per_axis + id.x;
+    prepared_vertex_output[index].height_light = vec4<f32>(
+        height_light,
+        0.0,
+        0.0,
+    );
+}
+
 @vertex
 fn vertex_main(
     @builtin(vertex_index) vertex_index: u32,
@@ -881,6 +961,23 @@ fn vertex_horizon_indexed_multiview_main(
     @builtin(view_index) view_index: i32,
 ) -> VertexOutput {
     return terrain_indexed_vertex(vertex_index, instance_index, u32(view_index));
+}
+
+@vertex
+fn vertex_horizon_prepared_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+) -> VertexOutput {
+    return terrain_prepared_vertex(vertex_index, instance_index, 0u);
+}
+
+@vertex
+fn vertex_horizon_prepared_multiview_main(
+    @builtin(vertex_index) vertex_index: u32,
+    @builtin(instance_index) instance_index: u32,
+    @builtin(view_index) view_index: i32,
+) -> VertexOutput {
+    return terrain_prepared_vertex(vertex_index, instance_index, u32(view_index));
 }
 
 @fragment

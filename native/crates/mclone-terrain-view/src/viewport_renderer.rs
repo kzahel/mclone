@@ -73,6 +73,7 @@ const TERRAIN_PREVIEW_TREE_INSTANCE_BYTES: u64 =
     (TERRAIN_PREVIEW_TREE_INSTANCE_FLOATS * size_of::<f32>()) as u64;
 const TERRAIN_PREVIEW_TREE_VERTICES_PER_INSTANCE: u32 = 108;
 const TERRAIN_HORIZON_NORMAL_HALO_RADIUS: u32 = 2;
+const TERRAIN_HORIZON_PREPARED_VERTEX_BYTES: u64 = 16;
 const TERRAIN_HORIZON_DISABLE_TEXTURES: u32 = 1 << 26;
 const TERRAIN_HORIZON_NORMAL_EDGE_WEST: u32 = 1 << 27;
 const TERRAIN_HORIZON_NORMAL_EDGE_EAST: u32 = 1 << 28;
@@ -113,6 +114,23 @@ fn terrain_horizon_grid_indices(render_cell_stride: u32) -> Result<Vec<u16>, Str
         }
     }
     Ok(indices)
+}
+
+fn terrain_horizon_prepared_vertex_byte_len(render_cell_stride: u32) -> Result<u64, String> {
+    let render_cells = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
+        .checked_div(render_cell_stride)
+        .filter(|_| render_cell_stride != 0)
+        .ok_or("terrain horizon render-cell stride must be nonzero")?;
+    let vertices_per_axis = render_cells
+        .checked_add(1)
+        .ok_or("terrain horizon prepared vertex axis overflow")?;
+    u64::from(
+        vertices_per_axis
+            .checked_mul(vertices_per_axis)
+            .ok_or("terrain horizon prepared vertex count overflow")?,
+    )
+    .checked_mul(TERRAIN_HORIZON_PREPARED_VERTEX_BYTES)
+    .ok_or_else(|| "terrain horizon prepared vertex buffer size overflow".to_owned())
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -226,6 +244,10 @@ pub struct TerrainHorizonFrameStats {
     pub drawn_tree_tiles: u32,
     pub drawn_tree_instances: u32,
     pub indexed_geometry: bool,
+    pub prepared_vertices: bool,
+    pub prepared_vertex_dispatches: u32,
+    pub prepared_vertex_dispatches_total: u64,
+    pub prepared_vertex_fixed_bytes: u64,
     pub terrain_draw_calls: u32,
     pub tree_draw_calls: u32,
     pub tree_uniform_writes: u32,
@@ -640,6 +662,11 @@ struct TerrainViewportGpuTile {
     tree_uniform_buffer: wgpu::Buffer,
     gpu_sample_buffer: wgpu::Buffer,
     _normal_height_buffer: wgpu::Buffer,
+    _prepared_vertex_buffer: Option<wgpu::Buffer>,
+    prepared_compute_bind_group: Option<wgpu::BindGroup>,
+    prepared_vertex_write_bind_group: Option<wgpu::BindGroup>,
+    prepared_vertices_valid: bool,
+    prepared_outer_edge_flags: u32,
     reference_sample_buffer: Option<wgpu::Buffer>,
     compute_bind_group: wgpu::BindGroup,
     render_bind_group: wgpu::BindGroup,
@@ -667,6 +694,9 @@ impl TerrainViewportGpuTile {
             render_layout,
             sample_byte_len,
             normal_height_buffer,
+            None,
+            None,
+            None,
             tile_id,
             true,
         )
@@ -678,6 +708,9 @@ impl TerrainViewportGpuTile {
         render_layout: &wgpu::BindGroupLayout,
         sample_byte_len: u64,
         normal_height_byte_len: u64,
+        prepared_vertex_byte_len: Option<u64>,
+        prepared_compute_layout: Option<&wgpu::BindGroupLayout>,
+        prepared_vertex_write_layout: Option<&wgpu::BindGroupLayout>,
         tile_id: TerrainViewportTileId,
     ) -> Result<Self, String> {
         let normal_height_buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -692,6 +725,9 @@ impl TerrainViewportGpuTile {
             render_layout,
             sample_byte_len,
             normal_height_buffer,
+            prepared_vertex_byte_len,
+            prepared_compute_layout,
+            prepared_vertex_write_layout,
             tile_id,
             false,
         )
@@ -703,6 +739,9 @@ impl TerrainViewportGpuTile {
         render_layout: &wgpu::BindGroupLayout,
         sample_byte_len: u64,
         normal_height_buffer: wgpu::Buffer,
+        prepared_vertex_byte_len: Option<u64>,
+        prepared_compute_layout: Option<&wgpu::BindGroupLayout>,
+        prepared_vertex_write_layout: Option<&wgpu::BindGroupLayout>,
         tile_id: TerrainViewportTileId,
         allocate_reference_buffer: bool,
     ) -> Result<Self, String> {
@@ -733,6 +772,55 @@ impl TerrainViewportGpuTile {
                 size: sample_byte_len,
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
+            })
+        });
+        let prepared_vertex_buffer = prepared_vertex_byte_len.map(|size| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("mclone_terrain_horizon_prepared_vertices"),
+                size,
+                usage: wgpu::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+        });
+        let prepared_vertex_write_bind_group =
+            prepared_vertex_buffer
+                .as_ref()
+                .map(|prepared_vertex_buffer| {
+                    device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("mclone_terrain_horizon_prepared_vertex_write_bind_group"),
+                        layout: prepared_vertex_write_layout
+                            .expect("prepared vertex buffer requires its write layout"),
+                        entries: &[wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: prepared_vertex_buffer.as_entire_binding(),
+                        }],
+                    })
+                });
+        let prepared_compute_bind_group = prepared_compute_layout.map(|layout| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("mclone_terrain_horizon_prepared_compute_bind_group"),
+                layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: uniform_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: gpu_sample_buffer.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: reference_sample_buffer
+                            .as_ref()
+                            .unwrap_or(&gpu_sample_buffer)
+                            .as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: normal_height_buffer.as_entire_binding(),
+                    },
+                ],
             })
         });
         let compute_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -776,6 +864,13 @@ impl TerrainViewportGpuTile {
                     binding: 3,
                     resource: normal_height_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: prepared_vertex_buffer
+                        .as_ref()
+                        .unwrap_or(&normal_height_buffer)
+                        .as_entire_binding(),
+                },
             ],
         });
         let tree_render_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -801,6 +896,13 @@ impl TerrainViewportGpuTile {
                     binding: 3,
                     resource: normal_height_buffer.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: prepared_vertex_buffer
+                        .as_ref()
+                        .unwrap_or(&normal_height_buffer)
+                        .as_entire_binding(),
+                },
             ],
         });
         Ok(Self {
@@ -813,6 +915,11 @@ impl TerrainViewportGpuTile {
             tree_uniform_buffer,
             gpu_sample_buffer,
             _normal_height_buffer: normal_height_buffer,
+            _prepared_vertex_buffer: prepared_vertex_buffer,
+            prepared_compute_bind_group,
+            prepared_vertex_write_bind_group,
+            prepared_vertices_valid: false,
+            prepared_outer_edge_flags: 0,
             reference_sample_buffer,
             compute_bind_group,
             render_bind_group,
@@ -965,15 +1072,20 @@ pub struct TerrainViewportRenderer {
     normal_height_scratch_buffer: wgpu::Buffer,
     compute_layout: wgpu::BindGroupLayout,
     render_layout: wgpu::BindGroupLayout,
+    prepared_compute_layout: wgpu::BindGroupLayout,
+    prepared_vertex_write_layout: wgpu::BindGroupLayout,
     _material_resources: TerrainPreviewMaterialResources,
     exact_coverage: TerrainExactCoverageResources,
     compute_pipeline: Option<wgpu::ComputePipeline>,
     horizon_compute_pipeline: Option<wgpu::ComputePipeline>,
+    horizon_prepare_pipeline: Option<wgpu::ComputePipeline>,
     render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_multiview_render_pipeline: Option<wgpu::RenderPipeline>,
     horizon_render_cell_stride: u32,
     horizon_indexed_geometry: bool,
+    horizon_prepared_vertices: bool,
+    horizon_prepared_vertex_bytes: u64,
     horizon_index_buffer: Option<wgpu::Buffer>,
     horizon_index_count: u32,
     horizon_logical_vertex_count: u32,
@@ -1067,6 +1179,7 @@ impl TerrainViewportRenderer {
             TerrainViewportPipelineSet::Viewport,
             1,
             false,
+            false,
         )
     }
 
@@ -1081,6 +1194,7 @@ impl TerrainViewportRenderer {
         target_color_transform: RenderTargetColorTransform,
         render_cell_stride: u32,
         indexed_geometry: bool,
+        prepared_vertices: bool,
     ) -> Result<Self, String> {
         Self::new_with_pipeline_set(
             device,
@@ -1093,6 +1207,7 @@ impl TerrainViewportRenderer {
             TerrainViewportPipelineSet::Horizon,
             render_cell_stride,
             indexed_geometry,
+            prepared_vertices,
         )
     }
 
@@ -1108,7 +1223,15 @@ impl TerrainViewportRenderer {
         pipeline_set: TerrainViewportPipelineSet,
         horizon_render_cell_stride: u32,
         horizon_indexed_geometry: bool,
+        horizon_prepared_vertices: bool,
     ) -> Result<Self, String> {
+        if horizon_prepared_vertices
+            && (pipeline_set != TerrainViewportPipelineSet::Horizon || !horizon_indexed_geometry)
+        {
+            return Err(
+                "terrain horizon prepared vertices require indexed horizon geometry".to_owned(),
+            );
+        }
         let samples_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS + 1;
         let sample_count_per_tile = samples_per_axis
             .checked_mul(samples_per_axis)
@@ -1119,6 +1242,11 @@ impl TerrainViewportRenderer {
         let normal_height_byte_len = u64::from(sample_count_per_tile)
             .checked_mul(size_of::<f32>() as u64)
             .ok_or("terrain viewport normal-height buffer size overflow")?;
+        let horizon_prepared_vertex_bytes = if horizon_prepared_vertices {
+            terrain_horizon_prepared_vertex_byte_len(horizon_render_cell_stride)?
+        } else {
+            0
+        };
         let normal_height_scratch_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("mclone_terrain_viewport_normal_height_scratch"),
             size: normal_height_byte_len,
@@ -1190,8 +1318,34 @@ impl TerrainViewportRenderer {
                     true,
                     normal_height_byte_len,
                 ),
+                storage_layout_entry(4, wgpu::ShaderStages::VERTEX, true, 16),
             ],
         });
+        let prepared_vertex_write_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("mclone_terrain_horizon_prepared_vertex_write_layout"),
+                entries: &[storage_layout_entry(
+                    0,
+                    wgpu::ShaderStages::COMPUTE,
+                    false,
+                    horizon_prepared_vertex_bytes.max(TERRAIN_HORIZON_PREPARED_VERTEX_BYTES),
+                )],
+            });
+        let prepared_compute_layout =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("mclone_terrain_horizon_prepared_compute_layout"),
+                entries: &[
+                    uniform_layout_entry(0, wgpu::ShaderStages::COMPUTE),
+                    storage_layout_entry(1, wgpu::ShaderStages::COMPUTE, true, sample_byte_len),
+                    storage_layout_entry(2, wgpu::ShaderStages::COMPUTE, true, sample_byte_len),
+                    storage_layout_entry(
+                        3,
+                        wgpu::ShaderStages::COMPUTE,
+                        true,
+                        normal_height_byte_len,
+                    ),
+                ],
+            });
         let material_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mclone_terrain_viewport_material_layout"),
             entries: &[
@@ -1267,6 +1421,17 @@ impl TerrainViewportRenderer {
                 bind_group_layouts: &[&render_layout, &material_layout, &exact_coverage_layout],
                 push_constant_ranges: &[],
             });
+        let horizon_prepare_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("mclone_terrain_horizon_prepare_pipeline_layout"),
+                bind_group_layouts: &[
+                    &prepared_compute_layout,
+                    &material_layout,
+                    &exact_coverage_layout,
+                    &prepared_vertex_write_layout,
+                ],
+                push_constant_ranges: &[],
+            });
         let tree_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("mclone_terrain_viewport_tree_pipeline_layout"),
             bind_group_layouts: &[&render_layout, &exact_coverage_layout],
@@ -1286,12 +1451,16 @@ impl TerrainViewportRenderer {
                 f64::from(horizon_render_cell_stride),
             ),
         ];
-        let horizon_vertex_entry = if horizon_indexed_geometry {
+        let horizon_vertex_entry = if horizon_prepared_vertices {
+            "vertex_horizon_prepared_main"
+        } else if horizon_indexed_geometry {
             "vertex_horizon_indexed_main"
         } else {
             "vertex_main"
         };
-        let horizon_multiview_vertex_entry = if horizon_indexed_geometry {
+        let horizon_multiview_vertex_entry = if horizon_prepared_vertices {
+            "vertex_horizon_prepared_multiview_main"
+        } else if horizon_indexed_geometry {
             "vertex_horizon_indexed_multiview_main"
         } else {
             "vertex_multiview_main"
@@ -1320,6 +1489,19 @@ impl TerrainViewportRenderer {
                     cache: None,
                 })
             });
+        let horizon_prepare_pipeline = horizon_prepared_vertices.then(|| {
+            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("mclone_terrain_horizon_prepare_pipeline"),
+                layout: Some(&horizon_prepare_pipeline_layout),
+                module: &render_shader,
+                entry_point: Some("prepare_horizon_vertices"),
+                compilation_options: wgpu::PipelineCompilationOptions {
+                    constants: &horizon_render_constants,
+                    ..Default::default()
+                },
+                cache: None,
+            })
+        });
         let render_pipeline = (pipeline_set == TerrainViewportPipelineSet::Viewport).then(|| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mclone_terrain_viewport_render_pipeline"),
@@ -1563,15 +1745,20 @@ impl TerrainViewportRenderer {
             normal_height_scratch_buffer,
             compute_layout,
             render_layout,
+            prepared_compute_layout,
+            prepared_vertex_write_layout,
             _material_resources: material_resources,
             exact_coverage,
             compute_pipeline,
             horizon_compute_pipeline,
+            horizon_prepare_pipeline,
             render_pipeline,
             horizon_render_pipeline,
             horizon_multiview_render_pipeline,
             horizon_render_cell_stride,
             horizon_indexed_geometry,
+            horizon_prepared_vertices,
+            horizon_prepared_vertex_bytes,
             horizon_index_buffer,
             horizon_index_count,
             horizon_logical_vertex_count,
@@ -2881,6 +3068,7 @@ pub struct TerrainHorizonRenderer {
     requested_center_z: i32,
     content_stage: TerrainPreviewContentStage,
     dispatched_refills_total: u64,
+    prepared_vertex_dispatches_total: u64,
     exact_coverage_snapshot: Option<ExactPaintedCoverageSnapshot>,
     authoritative_tree_ownership: bool,
     tree_ownership: Option<BoundedRepresentationOwnershipSnapshot<McloneTreeOccurrenceId>>,
@@ -2902,6 +3090,7 @@ impl TerrainHorizonRenderer {
         self.pending.clear();
         for slot in &mut self.slots {
             slot.clear_vegetation();
+            slot.prepared_vertices_valid = false;
         }
         self.renderer.exact_coverage.disable();
         self.exact_coverage_snapshot = None;
@@ -2960,6 +3149,7 @@ impl TerrainHorizonRenderer {
             1,
             true,
             true,
+            false,
             vegetation_executor,
             target_color_transform,
         )
@@ -2977,6 +3167,7 @@ impl TerrainHorizonRenderer {
         render_cell_stride: u32,
         indexed_geometry: bool,
         tree_batching: bool,
+        prepared_vertices: bool,
         vegetation_executor: Option<Box<dyn TerrainVegetationExecutor>>,
         target_color_transform: RenderTargetColorTransform,
     ) -> Result<Self, String> {
@@ -3008,6 +3199,7 @@ impl TerrainHorizonRenderer {
             target_color_transform,
             render_cell_stride,
             indexed_geometry,
+            prepared_vertices,
         )?;
         let admission = TerrainHorizonAdmission::new(config.level_count, config.slots_per_level())?;
         let mut slots = Vec::with_capacity(config.allocation_slots() as usize);
@@ -3024,6 +3216,9 @@ impl TerrainHorizonRenderer {
                     &renderer.render_layout,
                     renderer.sample_byte_len,
                     horizon_normal_height_byte_len,
+                    prepared_vertices.then_some(renderer.horizon_prepared_vertex_bytes),
+                    prepared_vertices.then_some(&renderer.prepared_compute_layout),
+                    prepared_vertices.then_some(&renderer.prepared_vertex_write_layout),
                     TerrainViewportTileId {
                         profile: TerrainPreviewProfile::McloneOverworldV1,
                         seed: 0,
@@ -3052,6 +3247,7 @@ impl TerrainHorizonRenderer {
             requested_center_z: 0,
             content_stage: TerrainPreviewContentStage::Cover,
             dispatched_refills_total: 0,
+            prepared_vertex_dispatches_total: 0,
             exact_coverage_snapshot: None,
             authoritative_tree_ownership: false,
             tree_ownership: None,
@@ -3442,6 +3638,7 @@ impl TerrainHorizonRenderer {
                 pass.dispatch_workgroups(workgroups, workgroups, 1);
             }
             slot.gpu_submitted = true;
+            slot.prepared_vertices_valid = false;
             self.admission.mark_ready(resource.resource_slot)?;
             dispatched_refills = dispatched_refills.saturating_add(1);
         }
@@ -3516,6 +3713,7 @@ impl TerrainHorizonRenderer {
         let mut inner_hole_culled_tiles = 0_u32;
         let mut frustum_culled_tiles = 0_u32;
         let mut far_culled_tiles = 0_u32;
+        let mut prepared_vertex_dispatches = 0_u32;
         for level in &terrain_levels {
             let inner_hole = finer_level_bounds(&terrain_levels, level.snapshot.level);
             for resource in &level.tiles {
@@ -3551,7 +3749,12 @@ impl TerrainHorizonRenderer {
                     uniform_presentation,
                 );
                 let slot_index = resource.resource_slot as usize;
-                let slot = &self.slots[slot_index];
+                let outer_edge_flags = terrain_horizon_outer_edge_flags(
+                    level,
+                    resource.tile,
+                    self.clipmap.config().level_count,
+                );
+                let slot = &mut self.slots[slot_index];
                 queue.write_buffer(
                     &slot.uniform_buffer,
                     0,
@@ -3564,20 +3767,62 @@ impl TerrainHorizonRenderer {
                         uniform_presentation,
                         focus_y,
                         inner_hole,
-                        terrain_horizon_outer_edge_flags(
-                            level,
-                            resource.tile,
-                            self.clipmap.config().level_count,
-                        ),
+                        outer_edge_flags,
                         view_mask,
                         render_view_overrides,
                         presentation.fog,
                         presentation.textures_enabled,
                     ),
                 );
+                if self.renderer.horizon_prepared_vertices
+                    && (!slot.prepared_vertices_valid
+                        || slot.prepared_outer_edge_flags != outer_edge_flags)
+                {
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("mclone_terrain_horizon_prepare_vertices"),
+                        timestamp_writes: None,
+                    });
+                    pass.set_pipeline(
+                        self.renderer
+                            .horizon_prepare_pipeline
+                            .as_ref()
+                            .expect("prepared horizon owns its compute pipeline"),
+                    );
+                    pass.set_bind_group(
+                        0,
+                        slot.prepared_compute_bind_group
+                            .as_ref()
+                            .expect("prepared horizon slot owns its compute bind group"),
+                        &[],
+                    );
+                    pass.set_bind_group(1, &self.renderer._material_resources.bind_group, &[]);
+                    pass.set_bind_group(2, &self.renderer.exact_coverage.bind_group, &[]);
+                    pass.set_bind_group(
+                        3,
+                        slot.prepared_vertex_write_bind_group
+                            .as_ref()
+                            .expect("prepared horizon slot owns its write bind group"),
+                        &[],
+                    );
+                    let vertices_per_axis = TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS
+                        / self.renderer.horizon_render_cell_stride
+                        + 1;
+                    pass.dispatch_workgroups(
+                        vertices_per_axis.div_ceil(8),
+                        vertices_per_axis.div_ceil(8),
+                        1,
+                    );
+                    drop(pass);
+                    slot.prepared_vertices_valid = true;
+                    slot.prepared_outer_edge_flags = outer_edge_flags;
+                    prepared_vertex_dispatches = prepared_vertex_dispatches.saturating_add(1);
+                }
             }
         }
         let vegetation_levels = self.admission.vegetation_presentations();
+        self.prepared_vertex_dispatches_total = self
+            .prepared_vertex_dispatches_total
+            .saturating_add(u64::from(prepared_vertex_dispatches));
         self.visible_vegetation_slots.fill(false);
         self.visible_vegetation_view_masks.fill(0);
         let mut tree_uniform_writes = 0_u32;
@@ -3965,7 +4210,11 @@ impl TerrainHorizonRenderer {
             )
             .saturating_add(TERRAIN_EXACT_COVERAGE_UNIFORM_BYTES)
             .saturating_add(TERRAIN_EXACT_COVERAGE_MASK_BYTES)
-            .saturating_add(self.renderer.horizon_index_buffer_bytes);
+            .saturating_add(self.renderer.horizon_index_buffer_bytes)
+            .saturating_add(
+                u64::from(self.admission.resource_slots())
+                    .saturating_mul(self.renderer.horizon_prepared_vertex_bytes),
+            );
         let vegetation_bytes = self
             .slots
             .iter()
@@ -4071,6 +4320,11 @@ impl TerrainHorizonRenderer {
             drawn_tree_tiles,
             drawn_tree_instances,
             indexed_geometry: self.renderer.horizon_indexed_geometry,
+            prepared_vertices: self.renderer.horizon_prepared_vertices,
+            prepared_vertex_dispatches,
+            prepared_vertex_dispatches_total: self.prepared_vertex_dispatches_total,
+            prepared_vertex_fixed_bytes: u64::from(self.admission.resource_slots())
+                .saturating_mul(self.renderer.horizon_prepared_vertex_bytes),
             terrain_draw_calls: drawn_tiles,
             tree_draw_calls: if self.tree_batching {
                 u32::try_from(tree_batch_draw_calls).unwrap_or(u32::MAX)
@@ -4997,6 +5251,17 @@ mod tests {
     }
 
     #[test]
+    fn horizon_prepared_vertex_cache_has_an_exact_fixed_ledger() {
+        let per_slot = terrain_horizon_prepared_vertex_byte_len(1).unwrap();
+        assert_eq!(per_slot, u64::from(65_u32.pow(2)) * 16);
+        let config = TerrainClipmapConfig::default();
+        let admission =
+            TerrainHorizonAdmission::new(config.level_count, config.slots_per_level()).unwrap();
+        assert_eq!(admission.resource_slots(), 230);
+        assert_eq!(u64::from(admission.resource_slots()) * per_slot, 15_548_000);
+    }
+
+    #[test]
     fn horizon_outer_edges_select_the_coarse_normal_footprint() {
         let mut clipmap = TerrainClipmap::new(TerrainClipmapConfig {
             level_count: 2,
@@ -5075,6 +5340,9 @@ mod tests {
         assert!(shader.contains("fn terrain_indexed_vertex("));
         assert!(shader.contains("fn vertex_horizon_indexed_main("));
         assert!(shader.contains("fn vertex_horizon_indexed_multiview_main("));
+        assert!(shader.contains("fn prepare_horizon_vertices("));
+        assert!(shader.contains("fn vertex_horizon_prepared_main("));
+        assert!(shader.contains("fn vertex_horizon_prepared_multiview_main("));
         assert!(shader.contains("TERRAIN_HORIZON_DISABLE_TEXTURES"));
         assert!(shader.contains(
             "input.material < 256u\n        && (params.content_stage_flags.w & \

@@ -25,6 +25,8 @@ pub struct TerrainViewEngineConfig {
     pub indexed_geometry: bool,
     /// Selects visible proxy-tree stream batching.
     pub tree_batching: bool,
+    /// Selects the indexed horizon's GPU-resident prepared height/light stream.
+    pub prepared_vertices: bool,
     pub vegetation_enabled: bool,
     pub color_profile: RenderColorProfile,
 }
@@ -57,6 +59,9 @@ impl TerrainViewEngineConfig {
                  evidence before enabling it",
                 self.render_cell_stride, TERRAIN_HORIZON_MAX_PROVEN_RENDER_CELL_STRIDE,
             ));
+        }
+        if self.prepared_vertices && !self.indexed_geometry {
+            return Err("terrain prepared vertices require indexed horizon geometry".to_owned());
         }
         Ok(self)
     }
@@ -105,6 +110,7 @@ impl TerrainViewEngine {
             config.render_cell_stride,
             config.indexed_geometry,
             config.tree_batching,
+            config.prepared_vertices,
             vegetation_executor,
             target_color_transform,
         )?;
@@ -369,6 +375,7 @@ mod tests {
             render_cell_stride: 1,
             indexed_geometry: false,
             tree_batching: false,
+            prepared_vertices: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
         }
@@ -387,6 +394,7 @@ mod tests {
             render_cell_stride,
             indexed_geometry: false,
             tree_batching: false,
+            prepared_vertices: false,
             vegetation_enabled: false,
             color_profile: RenderColorProfile::Vanilla,
         };
@@ -399,6 +407,26 @@ mod tests {
                 .validated()
                 .unwrap_err()
                 .contains("proven geometry/normal transition contract")
+        );
+    }
+
+    #[test]
+    fn engine_config_requires_indexing_for_prepared_vertices() {
+        let config = TerrainViewEngineConfig {
+            width: 1,
+            height: 1,
+            source: source(12_345, 1),
+            clipmap: TerrainClipmapConfig::default(),
+            render_cell_stride: 1,
+            indexed_geometry: false,
+            tree_batching: false,
+            prepared_vertices: true,
+            vegetation_enabled: false,
+            color_profile: RenderColorProfile::Vanilla,
+        };
+        assert_eq!(
+            config.validated().unwrap_err(),
+            "terrain prepared vertices require indexed horizon geometry"
         );
     }
 

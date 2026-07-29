@@ -1481,7 +1481,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} terrain_lod_levels={} terrain_lod_base_spacing={} terrain_lod_trees={} terrain_lod_textures={} terrain_lod_distance={} terrain_lod_indexed={} terrain_lod_tree_batching={} terrain_lod_prepared_vertices={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1504,6 +1504,7 @@ mod android {
             scene_options.startup.terrain_lod.distance_label(),
             scene_options.startup.terrain_lod.indexed_geometry,
             scene_options.startup.terrain_lod.tree_batching,
+            scene_options.startup.terrain_lod.prepared_vertices,
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
@@ -5392,6 +5393,14 @@ mod android {
                 start_horizon.tree_proxy_vertex_count,
             );
             log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_PREPARED phase=start active={} prepared_vertices={} prepared_vertex_dispatches={} prepared_vertex_dispatches_total={} prepared_vertex_fixed_bytes={}",
+                start_horizon.configured_levels > 0,
+                start_horizon.prepared_vertices,
+                start_horizon.prepared_vertex_dispatches,
+                start_horizon.prepared_vertex_dispatches_total,
+                start_horizon.prepared_vertex_fixed_bytes,
+            );
+            log::info!(
                 "MCLONE_ANDROID_XR_PERF_HORIZON_SUBMISSION phase=latest active={} indexed_geometry={} fixed_resident_bytes={} vertex_count={} terrain_submitted_indices={} terrain_logical_vertices={} terrain_draw_calls={} tree_draw_calls={} tree_uniform_writes={} tree_bind_group_changes={} tree_vertex_buffer_changes={} tree_batching={} tree_batch_upload_bytes={} tree_batch_rebuilds={} tree_batch_resident_bytes={} tree_proxy_vertex_count={}",
                 self.latest_terrain_view.is_some(),
                 latest_horizon.indexed_geometry,
@@ -5409,6 +5418,14 @@ mod android {
                 latest_horizon.tree_batch_rebuilds,
                 latest_horizon.tree_batch_resident_bytes,
                 latest_horizon.tree_proxy_vertex_count,
+            );
+            log::info!(
+                "MCLONE_ANDROID_XR_PERF_HORIZON_PREPARED phase=latest active={} prepared_vertices={} prepared_vertex_dispatches={} prepared_vertex_dispatches_total={} prepared_vertex_fixed_bytes={}",
+                latest_horizon.configured_levels > 0,
+                latest_horizon.prepared_vertices,
+                latest_horizon.prepared_vertex_dispatches,
+                latest_horizon.prepared_vertex_dispatches_total,
+                latest_horizon.prepared_vertex_fixed_bytes,
             );
             let latest_persistence = latest_upload.persistence_queue_metrics;
             let max_persistence = self.max_upload.persistence_queue_metrics;

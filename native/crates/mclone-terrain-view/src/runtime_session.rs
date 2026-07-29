@@ -158,6 +158,7 @@ impl TerrainRuntimeSession {
                 render_cell_stride: 1,
                 indexed_geometry: false,
                 tree_batching: false,
+                prepared_vertices: false,
                 vegetation_enabled: config.vegetation_enabled,
                 color_profile: config.color_profile,
             },
