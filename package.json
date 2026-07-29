@@ -23,6 +23,7 @@
     "steamdeck:matrix:smoke": "MCLONE_STEAM_DECK_BUILDER=steamrt4 bash ./scripts/steam-deck.sh matrix-smoke",
     "steamdeck:matrix:attribution": "MCLONE_STEAM_DECK_BUILDER=steamrt4 bash ./scripts/steam-deck.sh matrix-attribution",
     "steamdeck:matrix:workers": "MCLONE_STEAM_DECK_BUILDER=steamrt4 bash ./scripts/steam-deck.sh matrix-workers",
+    "steamdeck:matrix:trees": "MCLONE_STEAM_DECK_BUILDER=steamrt4 bash ./scripts/steam-deck.sh matrix-trees",
     "steamdeck:pull-results": "bash ./scripts/steam-deck.sh pull-results",
     "steamdeck:build:steamrt4": "bash ./scripts/steam-deck-build-steamrt4.sh",
     "steamdeck:stage:steamrt4": "MCLONE_STEAM_DECK_BUILDER=steamrt4 bash ./scripts/steam-deck.sh stage",

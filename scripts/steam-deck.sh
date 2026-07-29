@@ -76,6 +76,7 @@ Commands:
                 Run RD13 native/half-resolution and live/frozen-fluid A/Bs.
   matrix-workers
                 Run RD10/RD13 traversal with one, two, and derived workers.
+  matrix-trees  Run the fixed composed-RD5 CPU/compute tree-submission A/B.
   pull-results  Pull the newest Deck result, or the optional RUN_ID argument.
 
 Environment:
@@ -87,7 +88,8 @@ Environment:
       Build on Ubuntu or in the pinned SteamRT4 SDK. Defaults to host.
   MCLONE_STEAMRT4_CARGO_FEATURES=FEATURES
       Optional Cargo feature list recorded in the SteamRT4 build receipt.
-      Performance matrices automatically enable perf-diagnostics.
+      Diagnostic distance/worker matrices enable perf-diagnostics; the tree
+      matrix keeps the ordinary release feature set.
   MCLONE_STEAM_DECK_SKIP_ASSET_CHECK=1
       Skip pnpm assets:pack:check while staging.
   MCLONE_STEAM_DECK_ENSURE_ASSET_PACK=1
@@ -658,6 +660,10 @@ case "$command" in
         [[ $# == 0 ]] || die "matrix-workers takes no arguments"
         MCLONE_STEAMRT4_CARGO_FEATURES=perf-diagnostics \
             run_bounded_workflow perf-matrix-workers 3600
+        ;;
+    matrix-trees)
+        [[ $# == 0 ]] || die "matrix-trees takes no arguments"
+        run_bounded_workflow perf-matrix-trees 1800
         ;;
     pull-results)
         [[ $# -le 1 ]] || die "pull-results accepts at most one RUN_ID"

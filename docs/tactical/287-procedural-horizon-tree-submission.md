@@ -254,6 +254,34 @@ That is the requested real balance lever. Android XR now defaults to
 Android, and browser retain `cpu-compact` until their own hardware evidence
 supports promotion.
 
+## Desktop continuation
+
+A clean release continuation on the Linux desktop's Radeon 890M used the same
+RD5 Balanced horizon, a fixed eye at `(8,220,8)` aimed at `(8,70,-300)`,
+1280x800 native rendering, fog off, passive actors disabled, and a 120 Hz
+Wayland surface. Three timer-off 15-second repeats per mode were alternated.
+Both modes held the same VSync cadence: `cpu-compact` averaged `8.369ms` per
+frame and `gpu-compute` averaged `8.373ms`.
+
+The timer-off surface-encode means were `1.566ms` and `1.332ms`, but their
+wide repeat ranges overlap. Two additional asynchronous timestamp repeats
+reduced that CPU difference to `0.023ms`. Those timestamp rows do show a
+consistent GPU signal: combined horizon time fell from `1.157ms` with CPU
+compaction to `0.893ms` with compute, and total labelled GPU time fell from
+`1.288ms` to `1.003ms`.
+
+Compute therefore saves about `0.26–0.28ms` of GPU work on this desktop
+adapter, but does not improve presented frame time and has no reliable CPU
+win. Desktop retains `cpu-compact`; this is measurable attribution, not enough
+product evidence to spend the extra compute residency by default.
+
+The paired Steam Deck was physically offline during the requested follow-up:
+its registered address, local discovery, Devkit service, and paired SSH key
+all failed. The new `pnpm steamdeck:matrix:trees` lane retains the exact
+native-panel experiment: two timer-off 15-second repeats per mode followed by
+one asynchronous timestamp repeat per mode. The Deck default decision remains
+open until that command completes on device.
+
 ## Memory and validation ledger
 
 - Existing admitted per-slot tree streams collectively contain 36,000 logical

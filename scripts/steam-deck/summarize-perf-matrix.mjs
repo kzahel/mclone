@@ -176,10 +176,13 @@ function summarizeRow(manifest) {
     compile_capacity: manifest.compile_capacity,
     compile_workers: Number(manifest.compile_workers),
     compile_max_pending: Number(manifest.compile_max_pending),
+    tree_submission: manifest.tree_submission || "default",
+    gpu_timestamps: manifest.gpu_timestamps === "true",
     frames: report.frames,
     elapsed_wall_ms: report.elapsed_wall_ms,
     average_fps:
       report.elapsed_wall_ms > 0 ? (report.frames * 1000) / report.elapsed_wall_ms : null,
+    frame_wall_average_ms: report.frame_wall.average_ms,
     camera_distance_blocks: cameraDistance,
     first_quarter: summarizeFrameSubset(report.samples.slice(0, quarterFrames)),
     last_quarter: summarizeFrameSubset(report.samples.slice(-quarterFrames)),
@@ -194,11 +197,16 @@ function summarizeRow(manifest) {
     runtime_poll_p95_ms: report.runtime_poll.p95_ms,
     render_p95_ms: report.render.p95_ms,
     surface_acquire_p95_ms: report.surface_acquire.p95_ms,
+    surface_encode_average_ms: report.surface_encode.average_ms,
     surface_encode_p95_ms: report.surface_encode.p95_ms,
+    gpu_total_average_ms: report.gpu_total?.average_ms ?? null,
     gpu_total_p50_ms: report.gpu_total?.p50_ms ?? null,
     gpu_total_p95_ms: report.gpu_total?.p95_ms ?? null,
     gpu_terrain_p50_ms: report.gpu_terrain?.p50_ms ?? null,
     gpu_terrain_p95_ms: report.gpu_terrain?.p95_ms ?? null,
+    gpu_terrain_horizon_average_ms:
+      report.gpu_terrain_horizon?.average_ms ?? null,
+    gpu_terrain_horizon_p95_ms: report.gpu_terrain_horizon?.p95_ms ?? null,
     pending_render_count_p95_ms: percentile(
       workValues(work, "render_stream.pending_render_count_ms"),
       0.95,
@@ -404,6 +412,15 @@ const markdown = [
     const motion = `${row.kind}/${row.view}`;
     return `| ${row.case} | ${row.render_distance} | ${motion} | ${fixed(row.average_fps, 1)} | ${fixed(row.frame_wall_p95_ms)} / ${fixed(row.frame_wall_p99_ms)} | ${fixed(row.surface_encode_p95_ms)} | ${fixed(row.terrain_cull_p95_ms)} / ${fixed(row.terrain_encode_p95_ms)} | ${fixed(row.gpu_terrain_p50_ms)} / ${fixed(row.gpu_terrain_p95_ms)} | ${fixed(row.drawn_sections_average, 0)} | ${fixed(row.rebuilt_sections, 0)} | ${fixed(row.system?.average_cpu_cores)} | ${fixed(row.system?.gpu_busy_average_percent, 1)}% |`;
   }),
+  "",
+  "| Tree case | Mode | GPU timers | Frame avg / p95 | Encode avg / p95 | GPU total avg | Horizon GPU avg / p95 | CPU cores | GPU avg / max temp |",
+  "|---|---|---|---:|---:|---:|---:|---:|---:|",
+  ...rows
+    .filter((row) => row.tree_submission !== "default")
+    .map(
+      (row) =>
+        `| ${row.case} | ${row.tree_submission} | ${row.gpu_timestamps ? "on" : "off"} | ${fixed(row.frame_wall_average_ms)} / ${fixed(row.frame_wall_p95_ms)} | ${fixed(row.surface_encode_average_ms)} / ${fixed(row.surface_encode_p95_ms)} | ${fixed(row.gpu_total_average_ms)} | ${fixed(row.gpu_terrain_horizon_average_ms)} / ${fixed(row.gpu_terrain_horizon_p95_ms)} | ${fixed(row.system?.average_cpu_cores)} | ${fixed(row.system?.gpu_busy_average_percent, 1)}% / ${fixed(row.system?.gpu_temp_max_celsius, 1)} C |`,
+    ),
   "",
   "| Attribution case | Scale | Fluids | Pending count p95 | Ready stamp p95 | Records p95 | Cull cache hits | Reconcile p95 | Levels / holders / enqueue p95 | Level hits / calls | Holder / target avg | Compile submit / done / stale | GPU total p50 / p95 | Fluid due / run / mutations |",
   "|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",

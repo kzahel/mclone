@@ -129,6 +129,9 @@ pnpm steamdeck:smoke
 pnpm steamdeck:perf
 pnpm steamdeck:matrix
 pnpm steamdeck:matrix:smoke
+pnpm steamdeck:matrix:attribution
+pnpm steamdeck:matrix:workers
+pnpm steamdeck:matrix:trees
 pnpm steamdeck:pull-results -- RUN_ID
 
 pnpm steamdeck:build:steamrt4
@@ -769,6 +772,20 @@ work, process CPU use, GPU busy/clock/temperature, memory, and thread count.
 The summarizer trims system samples to the measured frame interval. The smoke
 variant proves the settled stationary-to-traversal transition with two RD5
 rows.
+
+`pnpm steamdeck:matrix:trees` is the narrow proxy-tree submission comparator.
+It runs a clean SteamRT4 release at native 1280x800 through Gamescope, uses the
+fixed `(8,220,8)` eye aimed at `(8,70,-300)`, RD5 composed terrain, Balanced
+topology, fog off, and no passive actors. It alternates two timer-off
+15-second `cpu-compact` / `gpu-compute` repeats, then runs one 10-second
+asynchronous GPU-timestamp row for each mode. The manifest and summary record
+the selected tree mode and whether timestamps were active.
+
+The first requested run on 2026-07-29 could not start because the paired Deck
+was physically offline. Its registered address, mDNS/Devkit discovery, the
+Devkit service across the local subnet, and paired-key SSH checks all failed.
+This is not a renderer result; rerun the one command after the Deck is powered
+and connected.
 
 The first distance-correct full run was
 `20260724T122203Z-93ce5851e860-perf-matrix-3546078`. It used dirty-tree

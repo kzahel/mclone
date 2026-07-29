@@ -124,7 +124,7 @@ case "$MODE" in
         claim_interactive_instance
         exec "$BIN" --platform-profile steamos --menu
         ;;
-    smoke|perf|gamescope-repro|perf-matrix|perf-matrix-smoke|perf-matrix-attribution|perf-matrix-workers)
+    smoke|perf|gamescope-repro|perf-matrix|perf-matrix-smoke|perf-matrix-attribution|perf-matrix-workers|perf-matrix-trees)
         ;;
     stop)
         stop_interactive_instance
@@ -222,10 +222,12 @@ run_matrix_case()
     compile_capacity=${MATRIX_COMPILE_CAPACITY:-manual}
     compile_workers=${MATRIX_COMPILE_WORKERS:-1}
     compile_max_pending=${MATRIX_COMPILE_MAX_PENDING:-4}
+    tree_submission=${MATRIX_TREE_SUBMISSION:-default}
+    gpu_timestamps=${MATRIX_GPU_TIMESTAMPS:-false}
     report="$RESULT_DIR/$case_name.json"
     system_samples="$RESULT_DIR/$case_name.system.tsv"
 
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$case_name" \
         "$kind" \
         "$view" \
@@ -238,6 +240,8 @@ run_matrix_case()
         "$compile_capacity" \
         "$compile_workers" \
         "$compile_max_pending" \
+        "$tree_submission" \
+        "$gpu_timestamps" \
         "$case_name.json" \
         >>"$RESULT_DIR/matrix.tsv"
 
@@ -269,7 +273,25 @@ run_matrix_case()
             --render-compile-workers "$compile_workers" \
             --render-compile-max-pending-jobs "$compile_max_pending"
     fi
-    if [ "$MODE" = perf-matrix-attribution ]; then
+    if [ "$tree_submission" != default ]; then
+        set -- \
+            "$@" \
+            --generation-profile mclone-overworld-v1 \
+            --fog-mode off \
+            --terrain-presentation composed \
+            --terrain-lod-levels 10 \
+            --terrain-lod-base-spacing 1 \
+            --terrain-lod-trees true \
+            --terrain-lod-textures true \
+            --terrain-lod-indexed true \
+            --terrain-lod-prepared-vertices true \
+            --terrain-lod-topology balanced \
+            --terrain-lod-topology-adaptation off \
+            --terrain-lod-tree-submission "$tree_submission" \
+            --terrain-lod-tree-stage-timings false
+    fi
+    if [ "$MODE" = perf-matrix-attribution ] ||
+        [ "$gpu_timestamps" = true ]; then
         set -- "$@" --gpu-timestamps
     fi
     if [ -n "$MATRIX_SECONDS" ]; then
@@ -351,9 +373,10 @@ elif [ "$MODE" = gamescope-repro ]; then
 elif [ "$MODE" = perf-matrix ] ||
     [ "$MODE" = perf-matrix-smoke ] ||
     [ "$MODE" = perf-matrix-attribution ] ||
-    [ "$MODE" = perf-matrix-workers ]; then
+    [ "$MODE" = perf-matrix-workers ] ||
+    [ "$MODE" = perf-matrix-trees ]; then
     printf \
-        'case\tkind\tview\trender_distance\tvelocity\tadaptive_publication\tadaptive_admission\tworld_scale\tfreeze_fluids\tcompile_capacity\tcompile_workers\tcompile_max_pending\treport\n' \
+        'case\tkind\tview\trender_distance\tvelocity\tadaptive_publication\tadaptive_admission\tworld_scale\tfreeze_fluids\tcompile_capacity\tcompile_workers\tcompile_max_pending\ttree_submission\tgpu_timestamps\treport\n' \
         >"$RESULT_DIR/matrix.tsv"
 
     MATRIX_WORLD_SCALE=100
@@ -361,6 +384,8 @@ elif [ "$MODE" = perf-matrix ] ||
     MATRIX_COMPILE_CAPACITY=manual
     MATRIX_COMPILE_WORKERS=1
     MATRIX_COMPILE_MAX_PENDING=4
+    MATRIX_TREE_SUBMISSION=default
+    MATRIX_GPU_TIMESTAMPS=false
 
     if [ "$MODE" = perf-matrix-smoke ]; then
         MATRIX_FRAMES=300
@@ -433,6 +458,37 @@ elif [ "$MODE" = perf-matrix ] ||
                 "traversal-topdown-rd${render_distance}-derived" \
                 traversal topdown "$render_distance" 8,196,8 8,64,8 16,0,0 true false
         done
+        exit 0
+    fi
+
+    if [ "$MODE" = perf-matrix-trees ]; then
+        MATRIX_FRAMES=1800
+        MATRIX_SECONDS=15
+        MATRIX_TREE_SUBMISSION=cpu-compact
+        run_matrix_case \
+            trees-cpu-compact-r1 \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
+        MATRIX_TREE_SUBMISSION=gpu-compute
+        run_matrix_case \
+            trees-gpu-compute-r1 \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
+        run_matrix_case \
+            trees-gpu-compute-r2 \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
+        MATRIX_TREE_SUBMISSION=cpu-compact
+        run_matrix_case \
+            trees-cpu-compact-r2 \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
+
+        MATRIX_SECONDS=10
+        MATRIX_GPU_TIMESTAMPS=true
+        run_matrix_case \
+            trees-cpu-compact-gpu-timestamps \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
+        MATRIX_TREE_SUBMISSION=gpu-compute
+        run_matrix_case \
+            trees-gpu-compute-gpu-timestamps \
+            stationary elevated-horizon 5 8,220,8 8,70,-300 stationary true false
         exit 0
     fi
 

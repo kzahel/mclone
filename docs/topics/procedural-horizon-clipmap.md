@@ -344,6 +344,16 @@ readback. Timer-off fixed Quest A/B improves app work from `13.627ms` to
 platform retains an explicit selector, and non-XR defaults remain CPU
 compacted pending their own device evidence.
 
+The first non-XR hardware continuation used a clean Linux release on a Radeon
+890M at 1280x800 and 120 Hz. Three timer-off repeats per mode held identical
+presented cadence at about `8.37ms`. Two asynchronous timestamp repeats put
+combined horizon GPU time at `1.157ms` for CPU compaction and `0.893ms` for
+compute, while CPU encode differed by only `0.023ms`. The approximately
+`0.26ms` GPU saving is real attribution but not a frame-time win, so desktop
+keeps CPU compaction. A managed Steam Deck native-panel A/B now exists as
+`steamdeck:matrix:trees`; the Deck was physically offline during the first
+attempt, so its promotion decision remains open.
+
 Completed Tactical
 [`286`](../tactical/286-interactive-horizon-quality-control.md) promotes the
 accepted topology presets from startup-only diagnostics into one persisted

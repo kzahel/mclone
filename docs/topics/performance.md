@@ -451,8 +451,18 @@ improves from `13.627/7.705/5.757ms` app/GPU/thread CPU with CPU compaction to
 `13.350/7.480/6.078ms`; moving orbit improves from
 `10.714/5.278/6.578ms` to `10.287/4.742/6.712ms`. Android XR therefore
 defaults to one-dispatch compute while retaining an explicit CPU mode for
-CPU-bound devices. Other clients keep CPU compaction pending physical
-hardware evidence.
+CPU-bound devices.
+
+A clean Radeon 890M desktop continuation at 1280x800 and 120 Hz finds no
+presented-frame difference: three timer-off repeats average `8.369ms` with CPU
+compaction and `8.373ms` with compute. Asynchronous attribution does show a
+small consistent GPU saving: combined horizon work falls from `1.157ms` to
+`0.893ms`, while CPU encode differs by only `0.023ms`. Desktop therefore keeps
+CPU compaction; the measured GPU gain is too small to justify a default change
+without a product frame-time benefit. The new `steamdeck:matrix:trees` lane
+holds the corresponding native-panel decision open because the paired Deck
+was offline during the first requested attempt. Flat Android and browser also
+retain CPU compaction pending their own physical evidence.
 
 ## Current Baseline
 
