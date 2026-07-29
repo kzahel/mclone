@@ -10,7 +10,7 @@ use mclone_render_session::{
     ENGINE_CAMERA_MIN_MOVEMENT_SPEED_MULTIPLIER,
 };
 use mclone_server::{DEFAULT_LIGHT_STATUS_BATCH_SIZE, WorldGenerationProfile};
-use mclone_ui::GameMovementMode;
+use mclone_ui::{GameFogMode, GameMovementMode};
 
 use crate::{
     DEFAULT_RENDER_SECTION_COMPILE_MAX_PENDING_JOBS, DEFAULT_RENDER_SECTION_COMPILE_WORKERS,
@@ -41,6 +41,7 @@ pub const ARG_SECTION_OCCLUSION: &str = "--section-occlusion";
 pub const ARG_FULLBRIGHT: &str = "--fullbright";
 pub const ARG_RENDER_COLOR_PROFILE: &str = "--render-color-profile";
 pub const ARG_TERRAIN_PRESENTATION: &str = "--terrain-presentation";
+pub const ARG_FOG_MODE: &str = "--fog-mode";
 pub const ARG_SCREENSHOT_EYE: &str = "--screenshot-eye";
 pub const ARG_SCREENSHOT_TARGET: &str = "--screenshot-target";
 
@@ -73,6 +74,7 @@ pub const STARTUP_ARG_FLAGS: &[&str] = &[
     ARG_FULLBRIGHT,
     ARG_RENDER_COLOR_PROFILE,
     ARG_TERRAIN_PRESENTATION,
+    ARG_FOG_MODE,
     ARG_SCREENSHOT_EYE,
     ARG_SCREENSHOT_TARGET,
 ];
@@ -100,6 +102,7 @@ pub const QUERY_SECTION_OCCLUSION: &str = "sectionOcclusion";
 pub const QUERY_FULLBRIGHT: &str = "fullbright";
 pub const QUERY_RENDER_COLOR_PROFILE: &str = "renderColorProfile";
 pub const QUERY_TERRAIN_PRESENTATION: &str = "terrainPresentation";
+pub const QUERY_FOG_MODE: &str = "fogMode";
 pub const QUERY_SCREENSHOT_EYE: &str = "screenshotEye";
 pub const QUERY_SCREENSHOT_TARGET: &str = "screenshotTarget";
 
@@ -127,6 +130,7 @@ pub const STARTUP_QUERY_KEYS: &[&str] = &[
     QUERY_FULLBRIGHT,
     QUERY_RENDER_COLOR_PROFILE,
     QUERY_TERRAIN_PRESENTATION,
+    QUERY_FOG_MODE,
     QUERY_SCREENSHOT_EYE,
     QUERY_SCREENSHOT_TARGET,
 ];
@@ -186,6 +190,7 @@ pub struct StartupSceneOptions {
     pub light_status_batch_size: usize,
     pub terrain_presentation: TerrainPresentationMode,
     pub terrain_presentation_explicit: bool,
+    pub fog_mode_override: Option<GameFogMode>,
 }
 
 impl Default for StartupSceneOptions {
@@ -211,6 +216,7 @@ impl Default for StartupSceneOptions {
             light_status_batch_size: DEFAULT_LIGHT_STATUS_BATCH_SIZE,
             terrain_presentation: TerrainPresentationMode::ExactOnly,
             terrain_presentation_explicit: false,
+            fog_mode_override: None,
         }
     }
 }
@@ -510,6 +516,9 @@ impl StartupArgState {
                     parse_terrain_presentation_mode(ARG_TERRAIN_PRESENTATION, args.next())?;
                 self.scene.terrain_presentation_explicit = true;
             }
+            ARG_FOG_MODE => {
+                self.scene.fog_mode_override = Some(parse_fog_mode(ARG_FOG_MODE, args.next())?);
+            }
             ARG_SCREENSHOT_EYE => {
                 self.camera.eye = Some(parse_f32_vec3_arg(ARG_SCREENSHOT_EYE, args.next())?);
             }
@@ -626,6 +635,9 @@ impl StartupArgState {
                 self.scene.terrain_presentation =
                     parse_terrain_presentation_mode(QUERY_TERRAIN_PRESENTATION, value)?;
                 self.scene.terrain_presentation_explicit = true;
+            }
+            QUERY_FOG_MODE => {
+                self.scene.fog_mode_override = Some(parse_fog_mode(QUERY_FOG_MODE, value)?);
             }
             QUERY_SCREENSHOT_EYE => {
                 self.camera.eye = Some(parse_f32_vec3_arg(QUERY_SCREENSHOT_EYE, value)?);
@@ -763,6 +775,18 @@ pub fn parse_terrain_presentation_mode(
         "exact-only" | "exact" | "off" | "false" => Ok(TerrainPresentationMode::ExactOnly),
         "composed" | "horizon" | "on" | "true" => Ok(TerrainPresentationMode::Composed),
         _ => bail!("{flag} must be exact-only or composed, got `{value}`"),
+    }
+}
+
+pub fn parse_fog_mode(flag: &str, value: Option<String>) -> Result<GameFogMode> {
+    let value =
+        value.with_context(|| format!("{flag} requires off, classic, natural, or ground-haze"))?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "off" | "none" | "false" => Ok(GameFogMode::Off),
+        "classic" | "linear" => Ok(GameFogMode::Classic),
+        "natural" | "exponential" => Ok(GameFogMode::Natural),
+        "ground-haze" | "ground_haze" | "groundhaze" => Ok(GameFogMode::GroundHaze),
+        _ => bail!("{flag} must be off, classic, natural, or ground-haze, got `{value}`"),
     }
 }
 
@@ -918,6 +942,7 @@ mod tests {
                 light_status_batch_size: DEFAULT_LIGHT_STATUS_BATCH_SIZE,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                fog_mode_override: None,
             }
         );
         assert_eq!(
@@ -1066,6 +1091,7 @@ mod tests {
                 light_status_batch_size: 5,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                fog_mode_override: None,
             }
         );
         assert_eq!(
@@ -1396,6 +1422,7 @@ mod tests {
                 light_status_batch_size: 5,
                 terrain_presentation: TerrainPresentationMode::ExactOnly,
                 terrain_presentation_explicit: false,
+                fog_mode_override: None,
             }
         );
         assert!(!options.render_options.section_occlusion_culling);
@@ -1456,6 +1483,35 @@ mod tests {
                 .unwrap_err()
                 .to_string(),
             "--terrain-presentation must be exact-only or composed, got `sideways`"
+        );
+    }
+
+    #[test]
+    fn fog_mode_is_a_launch_only_host_neutral_override() {
+        assert_eq!(StartupSceneOptions::default().fog_mode_override, None);
+        assert_eq!(
+            parse(&[ARG_FOG_MODE, "off"]).scene.fog_mode_override,
+            Some(GameFogMode::Off)
+        );
+        let mut query = StartupArgState::default();
+        assert!(
+            query
+                .parse_query_param(
+                    QUERY_FOG_MODE,
+                    Some("ground-haze".to_owned()),
+                    RenderDistanceLimits::new(1, 16),
+                )
+                .unwrap()
+        );
+        assert_eq!(
+            query.finish().scene.fog_mode_override,
+            Some(GameFogMode::GroundHaze)
+        );
+        assert_eq!(
+            parse_fog_mode(ARG_FOG_MODE, Some("volumetric".to_owned()))
+                .unwrap_err()
+                .to_string(),
+            "--fog-mode must be off, classic, natural, or ground-haze, got `volumetric`"
         );
     }
 

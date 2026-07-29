@@ -14,6 +14,14 @@ const STANDBY_PREPARATION_BUDGET: Duration = Duration::from_micros(750);
 const LOBBY_RETURN_PREVIEW_DISPLAY_OFFSET: Vec3d = Vec3d::new(0.0, 2.0, 6.0);
 const WARM_WORLD_ENTRY_GROUND_PROBE_DISTANCE: f64 = 0.01;
 
+fn startup_fog_settings(scene: &McloneSceneHostOptions) -> GameFogSettings {
+    let mut settings = GameFogSettings::default();
+    if let Some(mode) = scene.startup.fog_mode_override {
+        settings.mode = mode;
+    }
+    settings
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SceneCameraConfig {
     movement_speed_multiplier: f64,
@@ -461,7 +469,7 @@ impl McloneSceneHost {
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
             ),
-            fog_settings: GameFogSettings::default(),
+            fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
             pending_restored_asset_pack_selection: None,
             external_asset_pack_preparation: false,
@@ -671,7 +679,7 @@ impl McloneSceneHost {
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
             ),
-            fog_settings: GameFogSettings::default(),
+            fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
             pending_restored_asset_pack_selection: None,
             external_asset_pack_preparation: false,
@@ -963,7 +971,7 @@ impl McloneSceneHost {
             terrain_presentation_preference: game_terrain_presentation(
                 scene.startup.terrain_presentation,
             ),
-            fog_settings: GameFogSettings::default(),
+            fog_settings: startup_fog_settings(&scene),
             pending_leaf_detail: None,
             pending_restored_asset_pack_selection: None,
             external_asset_pack_preparation: false,

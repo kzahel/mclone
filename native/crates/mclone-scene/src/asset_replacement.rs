@@ -267,7 +267,11 @@ impl McloneSceneHost {
                 {
                     self.request_terrain_presentation(preferences.terrain_presentation)?;
                 }
-                self.fog_settings = preferences.fog.normalized();
+                let mut fog = preferences.fog.normalized();
+                if let Some(mode) = self.active_world.scene.startup.fog_mode_override {
+                    fog.mode = mode;
+                }
+                self.fog_settings = fog;
             }
             Ok(None) => {}
             Err(error) => {

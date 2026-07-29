@@ -1481,7 +1481,7 @@ mod android {
             startup_options.xr_render_scale
         );
         log::info!(
-            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} adaptive_chunk_publication_budget={} skip_actors={}",
+            "Android XR scene options: seed={} center=({}, {}) render_distance={} render_compile_workers={} render_compile_max_pending_jobs={:?} day_time={:?} freeze_time={} lighting={} light_status_batch_size={} fog_mode_override={} adaptive_chunk_publication_budget={} skip_actors={}",
             scene_options.seed,
             scene_options.chunk_x,
             scene_options.chunk_z,
@@ -1492,6 +1492,11 @@ mod android {
             scene_options.freeze_time,
             scene_options.lighting_enabled,
             scene_options.light_status_batch_size,
+            scene_options
+                .startup
+                .fog_mode_override
+                .map(mclone_ui::GameFogMode::label)
+                .unwrap_or("stored/default"),
             scene_options.adaptive_chunk_publication_budget,
             scene_options.skip_actors
         );
