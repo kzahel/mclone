@@ -399,14 +399,16 @@ at 53 draws, 1,302,528 indices, and 223,925 logical vertices. It still spends
 across the two repeats and are not the binding GPU owner.
 
 Do not prioritize render bundles or broader draw submission reuse for the
-ground path. The next GPU experiment is a bounded seam-compatible topology
-ladder: prebuild `1x/2x/4x` index grids and use fewer cells for
-outer/projected-small levels while holding exact coverage, silhouettes, and
-seam pixels constant. The current 53 copies of an 8,192-triangle grid approach
-0.87 million ground triangles across stereo. Cost scaling with the topology
-ladder is also the safest next vertex/raster-versus-fragment discriminator;
-Quest in-pass timestamp writes were measured and rejected because they did not
-bracket deferred tiled raster completion.
+ground path. Active Tactical
+[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns a bounded
+seam-compatible topology ladder: prebuild `1x/2x/4x` index grids, calibrate
+whole-level fixed curves, and only then adapt among accepted curves using
+ordinary frame timing. The ladder retains the same sampled/prepared tile
+records and adds 15,360 global index bytes. The current 53 copies of an
+8,192-triangle grid approach 0.87 million ground triangles across stereo.
+Cost scaling is also the safest next vertex/raster-versus-fragment
+discriminator; Quest in-pass timestamp writes were measured and rejected
+because they did not bracket deferred tiled raster completion.
 
 Trees retain a separate CPU target. Two enabled repeats average `7.713ms`
 render-thread CPU versus `4.635ms` with trees disabled even though the settled

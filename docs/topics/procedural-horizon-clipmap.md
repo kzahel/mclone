@@ -294,13 +294,19 @@ and agree with Meta app GPU within `0.221ms`. Trees-off leaves the same
 latest-eye ground submission and still measures `8.952ms`; proxy trees add
 about `0.50ms` GPU and are not the binding GPU owner.
 
-The next renderer experiment is a small seam-compatible `1x/2x/4x` topology
-ladder for outer or projected-small levels. The current latest eye submits 53
-copies of an 8,192-triangle grid, or 1,302,528 indices and 223,925 logical
-vertices; stereo approaches 0.87 million ground triangles. Hold exact
-coverage, silhouette, and seam pixels fixed while measuring that ladder.
-Do not split the combined tiled render pass for attribution: Quest in-pass
-timestamp writes were tested and did not bracket deferred raster completion.
+Active Tactical
+[`285`](../tactical/285-procedural-horizon-adaptive-topology.md) owns the next
+renderer experiment: retain a small seam-compatible `1x/2x/4x` topology
+ladder, calibrate whole-level fixed curves, and only then add conservative
+frame-budget adaptation. The current latest eye submits 53 copies of an
+8,192-triangle grid, or 1,302,528 indices and 223,925 logical vertices; stereo
+approaches 0.87 million ground triangles. The selected design keeps the same
+`65x65` resident samples and prepared records, adds only 15,360 index bytes,
+and requires nondecreasing outer-level strides plus generalized parent-edge
+welding. Hold exact coverage, silhouette, and seam pixels fixed while
+measuring that ladder. Do not split the combined tiled render pass for
+attribution: Quest in-pass timestamp writes were tested and did not bracket
+deferred raster completion.
 
 The same trees-off control exposes an independent CPU cache opportunity.
 Tree-enabled repeats average `7.713ms` render-thread CPU versus `4.635ms`
