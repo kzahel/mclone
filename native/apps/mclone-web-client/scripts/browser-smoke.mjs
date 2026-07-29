@@ -67,6 +67,18 @@ const terrainLodTopologyAdaptationArgIndex = process.argv.indexOf(
 const terrainLodTopologyAdaptation = terrainLodTopologyAdaptationArgIndex >= 0
   ? String(process.argv[terrainLodTopologyAdaptationArgIndex + 1] ?? "")
   : "";
+const terrainLodTreeSubmissionArgIndex = process.argv.indexOf(
+  "--terrain-lod-tree-submission",
+);
+const terrainLodTreeSubmission = terrainLodTreeSubmissionArgIndex >= 0
+  ? String(process.argv[terrainLodTreeSubmissionArgIndex + 1] ?? "")
+  : "";
+const terrainLodTreeStageTimingsArgIndex = process.argv.indexOf(
+  "--terrain-lod-tree-stage-timings",
+);
+const terrainLodTreeStageTimings = terrainLodTreeStageTimingsArgIndex >= 0
+  ? String(process.argv[terrainLodTreeStageTimingsArgIndex + 1] ?? "")
+  : "";
 if (
   terrainLodTopology
   && !["quality", "balanced", "performance"].includes(terrainLodTopology)
@@ -83,6 +95,26 @@ if (
   throw new Error(
     "--terrain-lod-topology-adaptation requires off or auto",
   );
+}
+if (
+  terrainLodTreeSubmission
+  && ![
+    "legacy-tiles",
+    "cpu-compact",
+    "cpu-cached",
+    "gpu-resident",
+    "gpu-compute",
+  ].includes(terrainLodTreeSubmission)
+) {
+  throw new Error(
+    "--terrain-lod-tree-submission requires legacy-tiles, cpu-compact, cpu-cached, gpu-resident, or gpu-compute",
+  );
+}
+if (
+  terrainLodTreeStageTimings
+  && !["true", "false"].includes(terrainLodTreeStageTimings)
+) {
+  throw new Error("--terrain-lod-tree-stage-timings requires true or false");
 }
 const terrainCompositionProbe = process.argv.includes("--terrain-composition-probe")
   || process.env.MCLONE_NATIVE_WEB_TERRAIN_COMPOSITION_PROBE === "1";
@@ -684,6 +716,12 @@ async function run() {
           "terrainLodTopologyAdaptation",
           terrainLodTopologyAdaptation,
         );
+      }
+      if (terrainLodTreeSubmission) {
+        startupParameters.set("terrainLodTreeSubmission", terrainLodTreeSubmission);
+      }
+      if (terrainLodTreeStageTimings) {
+        startupParameters.set("terrainLodTreeStageTimings", terrainLodTreeStageTimings);
       }
       if (terrainCompositionProbe) startupParameters.set("qualityCapture", "1");
       if (screenshotEye) startupParameters.set("screenshotEye", screenshotEye);

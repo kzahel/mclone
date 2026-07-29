@@ -1151,8 +1151,8 @@ pub struct TerrainViewportRenderer {
     horizon_prepared_vertex_bytes: u64,
     horizon_index_grids: Vec<TerrainHorizonIndexGrid>,
     horizon_index_buffer_bytes: u64,
-    tree_compute_layout: wgpu::BindGroupLayout,
-    tree_compute_pipeline: wgpu::ComputePipeline,
+    tree_compute_layout: Option<wgpu::BindGroupLayout>,
+    tree_compute_pipeline: Option<wgpu::ComputePipeline>,
     tree_pipeline: wgpu::RenderPipeline,
     tree_multiview_pipeline: Option<wgpu::RenderPipeline>,
     clear_color: wgpu::Color,
@@ -1204,6 +1204,59 @@ struct TerrainHorizonIndexGrid {
 }
 
 impl TerrainViewportRenderer {
+    fn ensure_tree_compute_pipeline(&mut self, device: &wgpu::Device) {
+        if self.tree_compute_pipeline.is_some() {
+            return;
+        }
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("mclone_terrain_horizon_tree_compute_layout"),
+            entries: &[
+                uniform_layout_entry_with_size(
+                    0,
+                    wgpu::ShaderStages::COMPUTE,
+                    TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES,
+                ),
+                storage_layout_entry(
+                    1,
+                    wgpu::ShaderStages::COMPUTE,
+                    true,
+                    TERRAIN_PREVIEW_TREE_INSTANCE_BYTES,
+                ),
+                storage_layout_entry(
+                    2,
+                    wgpu::ShaderStages::COMPUTE,
+                    false,
+                    TERRAIN_PREVIEW_TREE_INSTANCE_BYTES,
+                ),
+                storage_layout_entry(
+                    3,
+                    wgpu::ShaderStages::COMPUTE,
+                    false,
+                    TERRAIN_HORIZON_TREE_INDIRECT_BYTES,
+                ),
+            ],
+        });
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("mclone_terrain_horizon_tree_compute_shader"),
+            source: wgpu::ShaderSource::Wgsl(TERRAIN_PREVIEW_TREE_COMPUTE_WGSL.into()),
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mclone_terrain_horizon_tree_compute_pipeline_layout"),
+            bind_group_layouts: &[&layout],
+            push_constant_ranges: &[],
+        });
+        let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("mclone_terrain_horizon_tree_compute_pipeline"),
+            layout: Some(&pipeline_layout),
+            module: &shader,
+            entry_point: Some("compute_main"),
+            compilation_options: Default::default(),
+            cache: None,
+        });
+        self.tree_compute_layout = Some(layout);
+        self.tree_compute_pipeline = Some(pipeline);
+    }
+
     fn horizon_index_grid(&self, render_cell_stride: u32) -> Option<&TerrainHorizonIndexGrid> {
         self.horizon_index_grids
             .iter()
@@ -1471,35 +1524,6 @@ impl TerrainViewportRenderer {
                     ),
                 ],
             });
-        let tree_compute_layout =
-            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("mclone_terrain_horizon_tree_compute_layout"),
-                entries: &[
-                    uniform_layout_entry_with_size(
-                        0,
-                        wgpu::ShaderStages::COMPUTE,
-                        TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES,
-                    ),
-                    storage_layout_entry(
-                        1,
-                        wgpu::ShaderStages::COMPUTE,
-                        true,
-                        TERRAIN_PREVIEW_TREE_INSTANCE_BYTES,
-                    ),
-                    storage_layout_entry(
-                        2,
-                        wgpu::ShaderStages::COMPUTE,
-                        false,
-                        TERRAIN_PREVIEW_TREE_INSTANCE_BYTES,
-                    ),
-                    storage_layout_entry(
-                        3,
-                        wgpu::ShaderStages::COMPUTE,
-                        false,
-                        TERRAIN_HORIZON_TREE_INDIRECT_BYTES,
-                    ),
-                ],
-            });
         let material_resources =
             TerrainPreviewMaterialResources::new(device, queue, &material_layout, material_atlas)?;
         let exact_coverage =
@@ -1523,10 +1547,6 @@ impl TerrainViewportRenderer {
                 terrain_preview_tree_wgsl_for_device(target_color_transform, multiview_enabled)
                     .into(),
             ),
-        });
-        let tree_compute_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("mclone_terrain_horizon_tree_compute_shader"),
-            source: wgpu::ShaderSource::Wgsl(TERRAIN_PREVIEW_TREE_COMPUTE_WGSL.into()),
         });
         let compute_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1556,21 +1576,6 @@ impl TerrainViewportRenderer {
             bind_group_layouts: &[&render_layout, &exact_coverage_layout],
             push_constant_ranges: &[],
         });
-        let tree_compute_pipeline_layout =
-            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("mclone_terrain_horizon_tree_compute_pipeline_layout"),
-                bind_group_layouts: &[&tree_compute_layout],
-                push_constant_ranges: &[],
-            });
-        let tree_compute_pipeline =
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some("mclone_terrain_horizon_tree_compute_pipeline"),
-                layout: Some(&tree_compute_pipeline_layout),
-                module: &tree_compute_shader,
-                entry_point: Some("compute_main"),
-                compilation_options: Default::default(),
-                cache: None,
-            });
         let horizon_compute_constants = [(
             "terrain_sample_halo_radius",
             f64::from(TERRAIN_HORIZON_NORMAL_HALO_RADIUS),
@@ -1896,8 +1901,8 @@ impl TerrainViewportRenderer {
             horizon_prepared_vertex_bytes,
             horizon_index_grids,
             horizon_index_buffer_bytes,
-            tree_compute_layout,
-            tree_compute_pipeline,
+            tree_compute_layout: None,
+            tree_compute_pipeline: None,
             tree_pipeline,
             tree_multiview_pipeline,
             clear_color: color_transform_wgpu(
@@ -4571,6 +4576,7 @@ impl TerrainHorizonRenderer {
             }
         }
         if compute_submission {
+            self.renderer.ensure_tree_compute_pipeline(device);
             let compute_prepare_started = self.tree_stage_timings.then(Instant::now);
             let group_count = self.tree_resident_cache.groups.len();
             if group_count > 0
@@ -4623,7 +4629,11 @@ impl TerrainHorizonRenderer {
                         });
                         let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
                             label: Some("mclone_terrain_horizon_tree_compute_bind_group"),
-                            layout: &self.renderer.tree_compute_layout,
+                            layout: self
+                                .renderer
+                                .tree_compute_layout
+                                .as_ref()
+                                .expect("tree compute mode owns its bind group layout"),
                             entries: &[
                                 wgpu::BindGroupEntry {
                                     binding: 0,
@@ -4710,7 +4720,12 @@ impl TerrainHorizonRenderer {
                         label: Some("mclone_terrain_horizon_tree_compute"),
                         timestamp_writes: None,
                     });
-                    pass.set_pipeline(&self.renderer.tree_compute_pipeline);
+                    pass.set_pipeline(
+                        self.renderer
+                            .tree_compute_pipeline
+                            .as_ref()
+                            .expect("tree compute mode owns its pipeline"),
+                    );
                     for group_index in 0..group_count {
                         let group = self.tree_resident_cache.groups[group_index];
                         let workgroups = group
