@@ -1215,9 +1215,10 @@ impl TerrainViewportRenderer {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("mclone_terrain_horizon_tree_compute_layout"),
             entries: &[
-                uniform_layout_entry_with_size(
+                storage_layout_entry(
                     0,
                     wgpu::ShaderStages::COMPUTE,
+                    true,
                     TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES,
                 ),
                 storage_layout_entry(
@@ -3233,8 +3234,9 @@ struct TerrainHorizonTreeComputeCache {
     output_capacity: u64,
     indirect_buffer: Option<wgpu::Buffer>,
     indirect_bytes: u64,
-    param_buffers: Vec<wgpu::Buffer>,
-    bind_groups: Vec<wgpu::BindGroup>,
+    param_buffer: Option<wgpu::Buffer>,
+    param_bytes: u64,
+    bind_group: Option<wgpu::BindGroup>,
     source_generation: u64,
     valid: bool,
 }
@@ -3407,8 +3409,8 @@ impl TerrainHorizonRenderer {
         self.tree_resident_cache.groups.clear();
         self.tree_resident_cache.source_tiles = 0;
         self.tree_resident_cache.valid = false;
-        self.tree_compute_cache.param_buffers.clear();
-        self.tree_compute_cache.bind_groups.clear();
+        self.tree_compute_cache.param_buffer = None;
+        self.tree_compute_cache.bind_group = None;
         self.tree_compute_cache.valid = false;
         self.invalidate_tree_source();
     }
@@ -4622,7 +4624,9 @@ impl TerrainHorizonRenderer {
             {
                 let compute_cache_stale = !self.tree_compute_cache.valid
                     || self.tree_compute_cache.source_generation != self.tree_source_generation
-                    || self.tree_compute_cache.bind_groups.len() != group_count;
+                    || self.tree_compute_cache.param_bytes
+                        != (group_count as u64)
+                            .saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES);
                 if compute_cache_stale {
                     let output_bytes = (self.tree_resident_cache.instance_data.len() as u64)
                         .max(TERRAIN_PREVIEW_TREE_INSTANCE_BYTES);
@@ -4656,56 +4660,56 @@ impl TerrainHorizonRenderer {
                         }
                     }
                     queue.write_buffer(&indirect_buffer, 0, &indirect_data);
-                    let mut param_buffers = Vec::with_capacity(group_count);
-                    let mut bind_groups = Vec::with_capacity(group_count);
-                    for _ in 0..group_count {
-                        let param_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-                            label: Some("mclone_terrain_horizon_tree_compute_params"),
-                            size: TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES,
-                            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-                            mapped_at_creation: false,
-                        });
-                        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                            label: Some("mclone_terrain_horizon_tree_compute_bind_group"),
-                            layout: self
-                                .renderer
-                                .tree_compute_layout
-                                .as_ref()
-                                .expect("tree compute mode owns its bind group layout"),
-                            entries: &[
-                                wgpu::BindGroupEntry {
-                                    binding: 0,
-                                    resource: param_buffer.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 1,
-                                    resource: source_buffer.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 2,
-                                    resource: output_buffer.as_entire_binding(),
-                                },
-                                wgpu::BindGroupEntry {
-                                    binding: 3,
-                                    resource: indirect_buffer.as_entire_binding(),
-                                },
-                            ],
-                        });
-                        param_buffers.push(param_buffer);
-                        bind_groups.push(bind_group);
-                    }
+                    let param_bytes = (group_count as u64)
+                        .saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES);
+                    let param_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                        label: Some("mclone_terrain_horizon_tree_compute_params"),
+                        size: param_bytes,
+                        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                        mapped_at_creation: false,
+                    });
+                    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("mclone_terrain_horizon_tree_compute_bind_group"),
+                        layout: self
+                            .renderer
+                            .tree_compute_layout
+                            .as_ref()
+                            .expect("tree compute mode owns its bind group layout"),
+                        entries: &[
+                            wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: param_buffer.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 1,
+                                resource: source_buffer.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 2,
+                                resource: output_buffer.as_entire_binding(),
+                            },
+                            wgpu::BindGroupEntry {
+                                binding: 3,
+                                resource: indirect_buffer.as_entire_binding(),
+                            },
+                        ],
+                    });
                     self.tree_compute_cache = TerrainHorizonTreeComputeCache {
                         output_buffer: Some(output_buffer),
                         output_capacity,
                         indirect_buffer: Some(indirect_buffer),
                         indirect_bytes,
-                        param_buffers,
-                        bind_groups,
+                        param_buffer: Some(param_buffer),
+                        param_bytes,
+                        bind_group: Some(bind_group),
                         source_generation: self.tree_source_generation,
                         valid: true,
                     };
                 }
 
+                let mut param_data = Vec::with_capacity(
+                    group_count.saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES as usize),
+                );
                 for group_index in 0..group_count {
                     let group = self.tree_resident_cache.groups[group_index];
                     let inner_hole = finer_level_bounds(&vegetation_levels, group.level);
@@ -4739,20 +4743,16 @@ impl TerrainHorizonRenderer {
                         group_index.try_into().unwrap_or(u32::MAX),
                         if multiview { 2 } else { 1 },
                     )?;
-                    queue.write_buffer(
-                        &self.tree_compute_cache.param_buffers[group_index],
-                        0,
-                        &params,
-                    );
-                    let indirect_offset =
-                        (group_index as u64).saturating_mul(TERRAIN_HORIZON_TREE_INDIRECT_BYTES);
-                    let indirect_buffer = self
-                        .tree_compute_cache
-                        .indirect_buffer
-                        .as_ref()
-                        .expect("valid tree compute cache owns its indirect buffer");
-                    encoder.clear_buffer(indirect_buffer, indirect_offset + 4, Some(4));
+                    param_data.extend_from_slice(&params);
                 }
+                queue.write_buffer(
+                    self.tree_compute_cache
+                        .param_buffer
+                        .as_ref()
+                        .expect("valid tree compute cache owns its parameter buffer"),
+                    0,
+                    &param_data,
+                );
                 {
                     let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                         label: Some("mclone_terrain_horizon_tree_compute"),
@@ -4764,24 +4764,20 @@ impl TerrainHorizonRenderer {
                             .as_ref()
                             .expect("tree compute mode owns its pipeline"),
                     );
-                    for group_index in 0..group_count {
-                        let group = self.tree_resident_cache.groups[group_index];
-                        let workgroups = group
-                            .instance_count
-                            .div_ceil(TERRAIN_HORIZON_TREE_COMPUTE_WORKGROUP_SIZE);
-                        pass.set_bind_group(
-                            0,
-                            &self.tree_compute_cache.bind_groups[group_index],
-                            &[],
-                        );
-                        pass.dispatch_workgroups(workgroups, 1, 1);
-                        tree_compute_dispatches = tree_compute_dispatches.saturating_add(1);
-                        tree_compute_workgroups =
-                            tree_compute_workgroups.saturating_add(workgroups);
-                        tree_compute_invocations = tree_compute_invocations.saturating_add(
-                            workgroups.saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_WORKGROUP_SIZE),
-                        );
-                    }
+                    let workgroups = u32::try_from(group_count).unwrap_or(u32::MAX);
+                    pass.set_bind_group(
+                        0,
+                        self.tree_compute_cache
+                            .bind_group
+                            .as_ref()
+                            .expect("valid tree compute cache owns its bind group"),
+                        &[],
+                    );
+                    pass.dispatch_workgroups(workgroups, 1, 1);
+                    tree_compute_dispatches = 1;
+                    tree_compute_workgroups = workgroups;
+                    tree_compute_invocations =
+                        workgroups.saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_WORKGROUP_SIZE);
                 }
                 self.tree_compute_dispatches_total = self
                     .tree_compute_dispatches_total
@@ -5054,10 +5050,7 @@ impl TerrainHorizonRenderer {
                     self.tree_compute_cache
                         .output_capacity
                         .saturating_add(self.tree_compute_cache.indirect_bytes)
-                        .saturating_add(
-                            (self.tree_compute_cache.param_buffers.len() as u64)
-                                .saturating_mul(TERRAIN_HORIZON_TREE_COMPUTE_PARAM_BYTES),
-                        )
+                        .saturating_add(self.tree_compute_cache.param_bytes)
                 } else {
                     0
                 }
