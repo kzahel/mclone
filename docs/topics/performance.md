@@ -347,32 +347,51 @@ Tactical [`179`](../tactical/179-composable-world-presentation-and-live-preview-
 
 ### HP-2: Reuse Procedural-Horizon Vertex Work
 
-**Priority: immediate. Status: attributed; Tactical
+**Priority: follow-up attribution. Status: indexed terrain, batched proxy
+trees, and prepared vertices are promoted by Tactical
 [`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
-owns indexed-grid and proxy-tree submission experiments. Scope: shared
-`mclone-terrain-view` rendering, not Quest-only policy.**
+on 2026-07-29. The full fixed-altitude stress view remains above 72 Hz and now
+needs per-pass GPU attribution. Scope: shared `mclone-terrain-view` rendering,
+not Quest-only policy.**
 
-The accepted horizon currently uses a non-indexed 64-by-64-cell grid. Each
-visible tile invokes the vertex shader `64 * 64 * 6 = 24,576` times. Repeated
-triangle corners redo semantic-buffer selection, stitched height and neighbour
-height reads, normal/lighting work, and projection. Atlas-off, foveation, and
-render-scale controls do not materially change app GPU, while the one-level
-floor drops it from about `10ms` to `1.832ms`. This makes repeated
-topology/vertex work the first no-quality-loss hypothesis.
+One shared 49,152-byte `u16` grid now submits the same 24,576 indices against
+4,225 logical vertices per tile. The alternating fixed Quest mean saves about
+`0.20ms` app work and `0.14ms` reported app GPU, much less than the theoretical
+5.8x logical-vertex reduction, while adding about `0.20ms` thread CPU.
+Byte-identical native mono and stereo captures plus the negligible fixed cost
+justify promotion, but post-transform reuse alone is not the main solution.
 
-Use one shared indexed grid with 24,576 indices and 4,225 logical vertices per
-tile, retaining stride-one topology and all stitch/normal contracts. The
-post-transform cache can theoretically reduce expensive vertex invocations by
-about `5.8x`. Require byte- or pixel-equivalent native stereo evidence and a
-matched fixed-pose Quest A/B before promotion.
+Visible proxy vegetation now compacts to two bounded eye products and settles
+at three draws, writes, binds, and buffer selections instead of 25–32.
+The retained cache owns 65,536 bytes. A matched repeat reduces average/p95 app
+work from `16.886/17.810ms` to `16.451/17.104ms`, thread CPU from
+`7.691/8.591ms` to `7.515/8.200ms`, and app GPU from `10.341ms` to
+`9.946ms`. Whole-record ownership and submitted instance/vertex counts remain
+unchanged.
 
-Proxy vegetation is independently CPU-heavy. The full view issues 32 visible
-tree tile uniform/bind/buffer/draw sequences per eye. Turning trees off reduces
-thread CPU from `7.3–7.6ms` to `4.697ms` and app GPU to `9.636ms`, with
-unchanged `123.0 MiB` fixed slot residency. After the indexed terrain result,
-pack absolute proxy-tree facts into one visible instance stream or one stream
-per level so tree placement/animation independence survives while submission
-count collapses.
+The remaining indexed row justified a prepared cache. GPU compute stores
+stitched world height and derived light in one 16-byte record per logical
+vertex when a slot is filled or its seam role changes. The 160 committed and
+70 transition slots add exactly `15,548,000` bytes; full fixed residency rises
+from `128,990,456` to `144,538,456` bytes. Exact-only remains
+allocation-free.
+
+Prepared fixed Quest work improves from `16.474/17.185ms` average/p95 to
+`15.727/16.663ms`, thread CPU from `7.484/8.173ms` to
+`7.348/8.026ms`, and app GPU from `9.937ms` to `9.513ms`. A moving orbit
+improves from `12.164/15.764ms` to `12.017/15.560ms` and reduces
+over-period frames from `27.7%` to `21.6%`. It prepares 117 entering or
+seam-role tiles in 30 seconds, about 3.9 per second, with no settled
+dispatches. This clears the refill-tail promotion gate.
+
+The fixed prepared row still spends `8.379ms` blocked and reports `9.513ms`
+app GPU versus `7.348ms` thread CPU. Do not assume render bundles or broader
+terrain batching are next: command encoding is not yet the dominant measured
+owner. Add per-pass GPU timing or an equivalent bounded attribution lane.
+If terrain encoding is material, test stable render bundles or an addressable
+descriptor arena. If vertex work remains material, expand only measured
+view-independent prepared facts. If fragment work dominates, optimize the
+specific accepted shading stage rather than reducing quality speculatively.
 
 ## Current Baseline
 

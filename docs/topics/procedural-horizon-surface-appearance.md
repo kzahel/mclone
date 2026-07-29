@@ -13,6 +13,12 @@ shared workspace check, and matched release performance receipts on
 2026-07-28. Pack-native colormaps, footprint-aware material filtering,
 decoration-lake summaries, flat water geometry, stored lighting, and GPU
 timestamp instrumentation remain separate work.
+Tactical
+[`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
+subsequently changed geometry and preparation without changing this accepted
+appearance: indexed terrain, batched trees, and prepared height/light records
+are now the defaults after native/stereo review and physical-XR runtime
+validation.
 
 ## Scope
 
@@ -195,9 +201,8 @@ an independent water sheet against the current inexpensive color overlay.
    explicitly replaces that contract.
 7. A surface change needs both shader validation and inspected pixels. Color
    screenshots alone are not performance evidence.
-8. Full-frame XR multiview remains unavailable for the procedural horizon;
-   normal per-eye XR uses this shared shader. Appearance work does not silently
-   introduce a per-eye-only alternate implementation.
+8. Normal per-eye and full-frame XR multiview use the same appearance rules.
+   Each eye or layer retains its own view/projection and visibility facts.
 
 ## Performance Contract and Evidence
 
@@ -256,14 +261,24 @@ At a fixed elevated Quest 3 pose, full textures on/off measured
 levels, terrain tiles, vertices, and 523 proxy trees match. Atlas lookup is
 therefore not a useful standalone quality tier or the current GPU target.
 High fixed foveation and render scale `0.75` are also neutral at the same
-full-quality topology. The evidence points first to repeated non-indexed
-terrain vertex work; do not simplify accepted water, biome, or lighting
-appearance before testing the indexed-grid experiment.
+full-quality topology. The evidence pointed first to repeated terrain vertex
+work rather than accepted water, biome, lighting, or texture appearance.
 
 Tactical
 [`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
-owns that experiment and requires material, water, tree, seam, exact-depth,
-and stereo pixel equivalence before promotion.
+completed that experiment without weakening this appearance contract. The
+shared indexed grid preserves the exact triangle order and winding. Prepared
+records move stitched height and derived lighting to tile-admission or
+seam-role changes while material, biome, river/pool masks, atlas sampling,
+fog, exact coverage, color transfer, and view projection remain in the draw
+shader.
+
+On Quest, indexing alone saves about `0.20ms` average app work and
+`0.14ms` reported app GPU. Batched trees save another `0.435ms` app work and
+`0.395ms` app GPU. Prepared records reduce the current fixed row from
+`16.474/17.185ms` to `15.727/16.663ms` average/p95 and app GPU from
+`9.937ms` to `9.513ms`. The prepared cache adds an explicit
+`15,548,000` fixed bytes for all committed and transition slots.
 
 ## Pixel Evidence
 
@@ -293,10 +308,27 @@ accepted browser presentation boundary for this slice.
 Commands and exact filenames are recorded in Tactical 276. Temporary captures
 remain under `/tmp` by policy.
 
+Tactical 283 adds byte-identical legacy/indexed mono and synthetic-stereo
+captures plus byte-identical legacy/batched-tree captures. The prepared native
+elevated and stereo images were inspected for mountain silhouettes,
+rivers/pools, atlas texture, fine/coarse seams, whole-tree ownership, and
+exact foreground occlusion. Small prepared/legacy differences were below
+repeat-to-repeat legacy variation from dynamic foreground state. Quest dual
+per-eye, array per-eye, and multiview all render the prepared path.
+
+The updated headed Explorer browser smoke reaches 160 ready slots and reports
+indexed/prepared terrain plus three batched tree draws. Chrome cannot parse
+unused `view_index` entry points without `MULTIVIEW`, so the renderer removes
+only those marked entry points on non-multiview devices. Its standalone
+Playwright canvas images remain solid white and are still rejected as pixel
+evidence; the runtime receipt is not used to replace the inspected
+native/stereo/XR pixels.
+
 ## Known Gaps and Recommended Next Work
 
-1. Preserve the atlas-on default and defer any broader simple-shading tier
-   until Tactical 283's indexed-grid experiment has isolated the vertex cost.
+1. Preserve the accepted atlas, biome, hydrology, and lighting defaults.
+   Attribute remaining GPU time per pass before proposing a simpler shading
+   tier or a larger prepared record.
 2. Load the active pack's biome colormaps and compare reference 5x5 grass
    blending against a cheaper LOD footprint approximation.
 3. Add footprint-aware material coverage so very coarse cells can represent a

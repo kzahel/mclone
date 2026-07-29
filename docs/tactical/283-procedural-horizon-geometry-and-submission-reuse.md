@@ -1,6 +1,6 @@
 # Tactical 283: Procedural-Horizon Geometry And Submission Reuse
 
-Status: planned 2026-07-29; ready to implement.
+Status: completed 2026-07-29.
 
 Topics: `procedural-horizon-clipmap`,
 `procedural-horizon-surface-appearance`, `performance`
@@ -308,17 +308,143 @@ temporary captures and raw receipts under `/tmp`.
 6. Revisit four-level/tree-off or other quality tiers only as explicit user
    choices; they are not substitutes for the no-quality-loss experiments.
 
+## Execution Record
+
+Commits `9fbdc690`, `3a77ce27`, and `d3bf3203` implement, measure, and
+promote Slices A through C. The legacy selectors remain available as cheap
+launch-scoped diagnostic comparators:
+
+- `terrainLodIndexedGeometry=false`;
+- `terrainLodTreeBatching=false`; and
+- `terrainLodPreparedVertices=false`.
+
+The shared defaults are indexed terrain, batched proxy trees, and prepared
+vertices on every horizon-capable platform. Exact-only still constructs no
+horizon renderer or horizon resources.
+
+### Indexed terrain
+
+One immutable `49,152`-byte `u16` index buffer names the same 8,192
+triangles, corners, and winding as the old expanded triangle list. Each
+visible tile now exposes 4,225 logical vertices behind the same 24,576
+submitted indices. Mono and synthetic-stereo legacy/indexed captures were
+byte-identical.
+
+The physical Quest 3 fixed-pose alternation used RD5, 72 Hz,
+`1680x1760` per eye, scale 1, foveation off, actors skipped, and the Tactical
+282 synthetic pose:
+
+| Lane | App avg / p95 | Thread CPU avg / p95 | App GPU | Over |
+|---|---:|---:|---:|---:|
+| legacy A | `16.985 / 17.860ms` | `7.479 / 8.478ms` | `10.462ms` | `100%` |
+| indexed A | `16.825 / 17.782ms` | `7.738 / 8.613ms` | `10.413ms` | `97.4%` |
+| legacy B | `17.107 / 17.987ms` | `7.618 / 8.488ms` | `10.540ms` | `100%` |
+| indexed B | `16.877 / 17.728ms` | `7.760 / 8.559ms` | `10.318ms` | `99.9%` |
+
+The alternating mean is about `-0.20ms` app work and `-0.14ms` reported app
+GPU, with about `+0.20ms` thread CPU. The theoretical 5.8x logical-vertex
+reduction therefore produces a real but small physical win. It was promoted
+because it preserves pixels, has negligible fixed cost, and is required by
+the prepared cache.
+
+### Proxy-tree batching
+
+Visible absolute-world instances are compacted only when vegetation or
+visibility changes, then retained in two bounded eye products. The settled
+fixed view performs zero uploads and uses three tree uniform writes, bind
+changes, vertex-buffer changes, and draws instead of 25–32 tile sequences.
+The two retained products own `65,536` bytes total.
+
+| Lane | App avg / p95 | Thread CPU avg / p95 | App GPU |
+|---|---:|---:|---:|
+| legacy repeat | `16.886 / 17.810ms` | `7.691 / 8.591ms` | `10.341ms` |
+| batched repeat | `16.451 / 17.104ms` | `7.515 / 8.200ms` | `9.946ms` |
+
+That is `-0.435ms` average app work, `-0.706ms` p95, `-0.176ms` average
+thread CPU, and `-0.395ms` reported app GPU. Whole-record exact/proxy
+ownership, submitted instances, vertices, and stereo visibility are
+unchanged. Mono and synthetic-stereo comparison captures were byte-identical.
+
+### Prepared vertices
+
+Indexing left the fixed view materially GPU-limited, so Slice C proceeded. A
+GPU compute pass now prepares stitched world height and derived lighting into
+one 16-byte record per logical grid point when a resource slot is filled or
+its fine/coarse outer-edge role changes. Ordinary frames retain those records;
+view projection, exact coverage, material/biome semantics, fog, color
+transfer, and per-layer visibility stay dynamic.
+
+The allocator has 160 committed slots and 70 transition slots. One
+`65 * 65 * 16 = 67,600`-byte record buffer per slot therefore adds exactly
+`67,600 * 230 = 15,548,000` bytes (`14.83 MiB`), rather than the
+`10.3 MiB` committed-only estimate. Full ten-level fixed residency rises from
+`128,990,456` to `144,538,456` bytes. Diagnostics publish current and
+cumulative preparation dispatches plus that fixed ledger.
+
+| Lane | App avg / p95 | Thread CPU avg / p95 | App GPU | Over |
+|---|---:|---:|---:|---:|
+| fixed, prepared off | `16.474 / 17.185ms` | `7.484 / 8.173ms` | `9.937ms` | `99.9%` |
+| fixed, prepared on | `15.727 / 16.663ms` | `7.348 / 8.026ms` | `9.513ms` | `97.4%` |
+| orbit, prepared off | `12.164 / 15.764ms` | `7.844 / 9.090ms` | `5.459ms` | `27.7%` |
+| orbit, prepared on | `12.017 / 15.560ms` | `7.906 / 9.089ms` | `5.317ms` | `21.6%` |
+
+The fixed win is `-0.747ms` average app work, `-0.522ms` p95,
+`-0.136ms` average thread CPU, and `-0.424ms` reported app GPU. During the
+30-second moving orbit, cumulative dispatches rose from 85 to 202: 117
+entering or seam-role tile preparations, about 3.9 per second. Moving app
+work, p95, GPU, and over-period percentage all improve; thread CPU is neutral
+within `0.062ms`. Work is therefore not merely shifted into visible refill
+tails.
+
+The prepared native elevated image preserves mountain silhouettes,
+rivers/pools, material texture, exact foreground occlusion, tree ownership,
+and fine/coarse seams. Small prepared/legacy image differences were below
+the differences between repeated legacy captures and came from dynamic
+foreground state. Dual per-eye, array per-eye, and full-frame multiview all
+run the prepared path on Quest; the fixed multiview row reports
+`15.799/16.548ms` app work, `5.046/5.652ms` thread CPU, `9.475ms` app GPU,
+and zero settled preparation dispatches.
+
+### Platform closeout and remaining owner
+
+The focused shared tests, native World Explorer window/offscreen smoke,
+synthetic stereo, Quest dual/array/multiview runs, flat Android APK, and
+Android XR APK pass. The final World Explorer receipt covers 30 rebases, 842
+refills, six inspected checkpoints, settled zero dispatches, three tree draws,
+and the exact fixed-memory ledger.
+
+Current Chrome WebGPU rejects `@builtin(view_index)` while parsing an otherwise
+unused entry point. The renderer now removes marked multiview-only WGSL entry
+points when the device lacks `MULTIVIEW`; the headed Wayland browser smoke
+then passes with 143 indexed/prepared terrain draws, three tree draws, and all
+160 slots ready. Its Playwright canvas capture remains solid white and is not
+claimed as pixel evidence. The host WebGPU pixel probe and browser runtime
+receipt pass; native and synthetic-stereo captures supply the inspected
+renderer pixels, while physical Quest runs supply the XR path and timing
+evidence. A direct test-only texture readback was evaluated and removed
+because this `wgpu` WebGPU backend cannot map that buffer.
+
+The full fixed-altitude stress view still misses 72 Hz after all three
+promotions, so this is a meaningful reduction rather than a complete horizon
+performance solution. Slice D was not implemented: the prepared row spends
+`7.348ms` on thread CPU but `8.379ms` blocked with `9.513ms` reported app GPU,
+so terrain command encoding is not yet the measured dominant owner. The next
+step is per-pass GPU attribution. Pursue render bundles or a descriptor arena
+only if that evidence makes terrain encoding material; otherwise expand the
+view-independent prepared facts or reduce the remaining measured GPU stage
+without changing accepted quality.
+
 ## Acceptance
 
-- [ ] Indexed topology exactly preserves the current stride-one triangles,
+- [x] Indexed topology exactly preserves the current stride-one triangles,
       winding, seams, and pixels.
-- [ ] Indexed mono, per-eye, array-per-eye, and multiview paths pass.
-- [ ] Fixed bytes and logical-index diagnostics are explicit.
-- [ ] A physical alternating Quest A/B decides indexed promotion.
-- [ ] Tree submission counts are measured before and after batching.
-- [ ] Batched trees preserve whole-record ownership and stereo visibility.
-- [ ] Any prepared cache has an explicit fixed-memory and invalidation ledger.
-- [ ] Stationary gains survive moving/refill validation.
-- [ ] Living horizon, appearance, and performance topics record the final
+- [x] Indexed mono, per-eye, array-per-eye, and multiview paths pass.
+- [x] Fixed bytes and logical-index diagnostics are explicit.
+- [x] A physical alternating Quest A/B decides indexed promotion.
+- [x] Tree submission counts are measured before and after batching.
+- [x] Batched trees preserve whole-record ownership and stereo visibility.
+- [x] Any prepared cache has an explicit fixed-memory and invalidation ledger.
+- [x] Stationary gains survive moving/refill validation.
+- [x] Living horizon, appearance, and performance topics record the final
       decisions.
-- [ ] The worktree is clean and commits retain the topic trailers above.
+- [x] The worktree is clean and commits retain the topic trailers above.

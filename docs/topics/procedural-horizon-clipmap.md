@@ -261,18 +261,37 @@ not a new default.
 
 Tactical
 [`283`](../tactical/283-procedural-horizon-geometry-and-submission-reuse.md)
-owns the next behavior-preserving renderer experiments: an indexed shared
-grid first, proxy-tree submission batching second, and a prepared world-space
-cache only if the indexed result justifies its memory and refill complexity.
-The current horizon issues 24,576 non-indexed vertex invocations per visible
-64-by-64-cell tile and repeats the procedural sample, stitched height,
-neighbour-normal, lighting, and projection work at triangle corners. A
-65-by-65 logical grid with the same 24,576 indices can expose only 4,225
-unique vertices to the post-transform cache while preserving the exact
-topology and pixels. Proxy vegetation is the second target: 32 visible tile
-uniform/bind/buffer/draw sequences per eye explain the measured
-`2.6–2.9ms` tree-on thread-CPU delta and should be collapsed into one or a
-small number of absolute instance streams.
+completed the behavior-preserving renderer experiments on 2026-07-29.
+Indexed terrain, batched proxy trees, and prepared vertices are now the shared
+defaults; explicit false selectors retain all three legacy comparators.
+
+One `49,152`-byte `u16` grid preserves the old 8,192 triangles and exposes
+4,225 logical vertices behind 24,576 submitted indices per visible tile.
+Visible proxy trees now occupy two bounded eye products totalling `65,536`
+bytes and settle at three uniform writes, bind changes, buffer changes, and
+draws instead of 25–32 tile submissions. The prepared path computes stitched
+world height and derived light into 16-byte logical-vertex records only when a
+slot is filled or its seam role changes. It owns `67,600` bytes for each of
+160 committed and 70 transition slots: `15,548,000` bytes total. Exact-only
+remains allocation-free.
+
+The fixed elevated Quest comparison attributes about `-0.20ms` app work and
+`-0.14ms` app GPU to indexing, then `-0.435ms` app work and `-0.395ms` app
+GPU to tree batching. Prepared vertices reduce the current batched/indexed
+row from `16.474/17.185ms` average/p95 app work to
+`15.727/16.663ms`, with app GPU falling from `9.937ms` to `9.513ms`.
+A moving orbit improves from `12.164/15.764ms` to
+`12.017/15.560ms`; it prepares 117 entering or seam-role tiles in 30 seconds
+and returns to zero settled dispatches. Mono, per-eye, array-per-eye, and
+multiview paths pass.
+
+This does not make the fixed full-quality altitude stress view meet 72 Hz.
+The prepared row remains GPU/blocking-heavy, so command reuse is deferred
+until per-pass GPU attribution can distinguish remaining vertex, fragment,
+terrain-encoding, and exact-composition cost. Chrome also requires the shared
+shader source to omit multiview-only entry points when `MULTIVIEW` is absent;
+the browser runtime now selects that compatible source without changing the
+Quest multiview pipeline.
 
 That corrective review accepted one additional live-source limitation. The
 detached canonical renderer separates exact natural-tree meshes and enforces
