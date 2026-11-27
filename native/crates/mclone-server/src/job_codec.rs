@@ -338,8 +338,9 @@ impl WorldGenerationExecutor {
         &mut self,
         request: GenerationExecutionRequest,
     ) -> Result<WorldGenerationBatchResult, String> {
-        let declared_plan = request.plan.plan();
         let descriptor = request.descriptor();
+        descriptor.profile.validate_availability()?;
+        let declared_plan = request.plan.plan();
         let targets = request.plan.requested_outputs;
         let mut seen_requirements = BTreeSet::new();
         for input in &request.seeded_inputs {

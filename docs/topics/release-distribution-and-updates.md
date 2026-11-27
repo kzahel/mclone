@@ -16,6 +16,10 @@ managed-distribution architecture retained).
 
 ## Public development releases (2026-09-12)
 
+New package and web builds disable the legacy Java 1.17.1 Overworld profile
+at compile time. The [provenance record](code-and-asset-provenance.md) covers
+the current boundary and its effect on existing worlds and archives.
+
 The existing repository is public with its history preserved. Experimental
 desktop, web, Android, and Quest builds are available from CI and dated GitHub
 prereleases. This is a WIP side-project release with limited gameplay. Tactical

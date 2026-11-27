@@ -984,7 +984,7 @@ impl ChunkScheduler {
     pub fn with_persistence(seed: i64, store: PersistenceMailbox) -> Self {
         Self {
             seed,
-            world_generation_profile: WorldGenerationProfile::default(),
+            world_generation_profile: WorldGenerationProfile::runtime_default(),
             structure_overlay: StructureOverlay::None,
             intro_homestead_structure_overlay: None,
             intro_homestead_terrain_overlay: None,
@@ -1074,7 +1074,7 @@ impl ChunkScheduler {
     ) -> Self {
         Self {
             seed,
-            world_generation_profile: WorldGenerationProfile::default(),
+            world_generation_profile: WorldGenerationProfile::runtime_default(),
             structure_overlay: StructureOverlay::None,
             intro_homestead_structure_overlay: None,
             intro_homestead_terrain_overlay: None,

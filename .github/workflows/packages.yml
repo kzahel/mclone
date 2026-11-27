@@ -6,6 +6,7 @@ permissions:
 env:
   CARGO_INCREMENTAL: '0'
   MCLONE_USE_STAGED_ASSETS: '1'
+  MCLONE_PUBLIC_DISTRIBUTION: '1'
   CARGO_BUILD_JOBS: '3'
 jobs:
   desktop:

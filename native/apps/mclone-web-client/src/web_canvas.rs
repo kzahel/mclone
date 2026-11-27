@@ -38,8 +38,7 @@ use mclone_app_runtime::startup_args::{
     StartupOptions, StartupSceneOptions,
 };
 use mclone_app_runtime::world_catalog::{
-    LOCAL_WORLD_CATALOG_SCHEMA_VERSION, LOCAL_WORLD_TARGET_MINECRAFT_VERSION,
-    LocalWorldCreateOptions, LocalWorldId, LocalWorldSummary,
+    LOCAL_WORLD_TARGET_MINECRAFT_VERSION, LocalWorldCreateOptions, LocalWorldId, LocalWorldSummary,
 };
 use mclone_app_runtime::{
     GameplayCommandSubmission, GameplayCommandTiming, GameplayCommandUpdatePolicy,
@@ -2807,7 +2806,8 @@ pub(crate) fn decode_web_local_world_create_options(
     }
     if let Some(profile) = js_optional_string_property(value, "generationProfile")? {
         options = options.with_world_generation_profile(
-            WorldGenerationProfile::parse_label(&profile).map_err(|error| error.to_string())?,
+            WorldGenerationProfile::parse_available_label(&profile)
+                .map_err(|error| error.to_string())?,
         );
     }
     if let Some(starter_content) = js_optional_string_property(value, "starterContent")? {
@@ -2884,8 +2884,7 @@ pub(crate) fn decode_web_local_world_summary(value: &JsValue) -> Result<LocalWor
     summary.backend_label = js_optional_string_property(value, "backendLabel")?
         .or_else(|| Some(WEB_WORLD_BACKEND_LABEL.to_owned()));
     summary.locked = js_optional_bool_property(value, "locked")?.unwrap_or(false);
-    summary.compatible = summary.storage_schema_version == LOCAL_WORLD_CATALOG_SCHEMA_VERSION
-        && summary.target_minecraft_version == LOCAL_WORLD_TARGET_MINECRAFT_VERSION;
+    summary.refresh_build_compatibility();
     Ok(summary)
 }
 

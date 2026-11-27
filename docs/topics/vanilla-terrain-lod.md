@@ -27,6 +27,10 @@ world, an active seed-parity campaign, or a constraint on Mclone LOD design.
 
 ## Terrain Lab Decision
 
+The Vanilla 1.17.1 profile is available in local Terrain Lab builds.
+The public bundle omits it from the selector, and its workers reject
+vanilla requests. See [the distribution boundary](code-and-asset-provenance.md#distribution-boundary).
+
 Terrain Lab has one global terrain profile:
 
 - `mclone-overworld-v1` selects exact Mclone terrain, Mclone CPU LOD, and the

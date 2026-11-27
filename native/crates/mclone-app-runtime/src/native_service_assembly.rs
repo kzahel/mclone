@@ -145,7 +145,7 @@ impl LocalIntegratedSceneOptions {
         Self {
             authority: {
                 let mut authority = mclone_server::LocalAuthorityStartConfig::new(seed);
-                authority.world_generation_profile = WorldGenerationProfile::Overworld;
+                authority.world_generation_profile = WorldGenerationProfile::runtime_default();
                 authority
             },
             center,

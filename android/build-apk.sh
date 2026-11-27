@@ -57,6 +57,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+if [[ "$APK_VARIANT" == release ]]; then
+    export MCLONE_PUBLIC_DISTRIBUTION=1
+fi
+
 if [[ "${#EXPLICIT_ABIS[@]}" -gt 0 ]]; then
     BUILD_ABIS="${EXPLICIT_ABIS[*]}"
 fi

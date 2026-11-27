@@ -107,7 +107,7 @@ impl WarmWorldStandbyRequest {
             descriptor: None,
             starter_content: StarterContentDescriptor::Wild,
             world_behavior_profile: WorldBehaviorProfile::Mutable,
-            world_generation_profile: WorldGenerationProfile::Overworld,
+            world_generation_profile: WorldGenerationProfile::runtime_default(),
             presentation: WarmWorldPresentationRequest::OpaqueGate,
         }
     }

@@ -5,6 +5,7 @@ import {
   REVIEW_TERRAIN_LAB_STATE,
   TERRAIN_LAB_CANONICAL_RADII,
   TERRAIN_LAB_SPACINGS,
+  TERRAIN_LAB_VANILLA_REFERENCE_ENABLED,
   footprintBlocks,
   parseTerrainLabState,
   parseTerrainLabReviewCamera,
@@ -1068,7 +1069,9 @@ export function App(): React.JSX.Element {
                 <option value="mclone-overworld-v3">
                   Mclone Overworld V3 (Experimental)
                 </option>
-                <option value="overworld">Minecraft Java 1.17.1 overworld</option>
+                {TERRAIN_LAB_VANILLA_REFERENCE_ENABLED && (
+                  <option value="overworld">Minecraft Java 1.17.1 overworld</option>
+                )}
               </select>
             </label>
             <SeedControl value={state.seed} onCommit={(seed) => patchState({ seed })} />

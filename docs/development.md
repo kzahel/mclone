@@ -119,6 +119,10 @@ when `publish` is selected. Normal pushes cannot cancel a running nightly.
 Package artifacts expire after seven
 days; successful publication prunes nightlies older than fourteen days.
 A failed nightly keeps the prior successful downloads.
+The package workflow sets `MCLONE_PUBLIC_DISTRIBUTION=1` for the desktop
+client and dedicated server. The web bundler and release APK scripts also
+set it. Leave it unset on development builds that need the Vanilla 1.17
+Overworld reference profile.
 Maintainers can retain a specific nightly by adding `<!-- keep-nightly -->`
 to its release notes. Before toolchain setup or builds, a small planning job
 checks whether the scheduled revision already has a published nightly. If so,

@@ -40,6 +40,32 @@ pub enum WorldGenerationProfile {
 }
 
 impl WorldGenerationProfile {
+    pub const fn is_available(self) -> bool {
+        !matches!(self, Self::Overworld) || mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_ENABLED
+    }
+
+    // Preserve the legacy value of Default for old metadata and fixtures.
+    pub const fn runtime_default() -> Self {
+        if Self::Overworld.is_available() {
+            Self::Overworld
+        } else {
+            Self::McloneOverworldV1
+        }
+    }
+
+    pub fn validate_availability(self) -> Result<(), String> {
+        if matches!(self, Self::Overworld) {
+            mclone_worldgen::require_vanilla_overworld_reference()?;
+        }
+        Ok(())
+    }
+
+    pub fn parse_available_label(value: &str) -> Result<Self, String> {
+        let profile = Self::parse_label(value)?;
+        profile.validate_availability()?;
+        Ok(profile)
+    }
+
     pub const fn season_calendar_policy(self) -> SeasonCalendarPolicy {
         match self {
             Self::McloneOverworldV1 | Self::McloneOverworldV2 | Self::McloneOverworldV3 => {
@@ -131,6 +157,7 @@ impl WorldGenerationProfile {
     }
 
     pub fn validate_topology(self, topology: HorizontalTopology) -> Result<(), String> {
+        self.validate_availability()?;
         topology
             .validate()
             .map_err(|error| format!("invalid dimension topology: {error}"))?;
@@ -430,6 +457,29 @@ pub enum AuthoredMissingChunk {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distribution_controls_reference_admission_without_changing_its_stored_identity() {
+        let reference = WorldGenerationProfile::Overworld;
+        let distributed = option_env!("MCLONE_PUBLIC_DISTRIBUTION").is_some();
+        assert_eq!(
+            WorldGenerationProfile::parse_label("overworld"),
+            Ok(reference)
+        );
+        assert_eq!(WorldGenerationProfile::from_codec_tag(0), Some(reference));
+        assert_eq!(reference.is_available(), !distributed);
+        assert_eq!(
+            WorldGenerationProfile::parse_available_label("overworld").is_ok(),
+            !distributed
+        );
+        assert_eq!(
+            reference
+                .validate_topology(HorizontalTopology::UNBOUNDED)
+                .is_ok(),
+            !distributed
+        );
+        assert!(WorldGenerationProfile::runtime_default().is_available());
+    }
 
     #[test]
     fn profile_labels_and_low_level_default_are_stable() {

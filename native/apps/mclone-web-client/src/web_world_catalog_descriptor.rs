@@ -1,7 +1,4 @@
-use mclone_app_runtime::world_catalog::{
-    LOCAL_WORLD_CATALOG_SCHEMA_VERSION, LOCAL_WORLD_TARGET_MINECRAFT_VERSION, LocalWorldId,
-    LocalWorldSummary,
-};
+use mclone_app_runtime::world_catalog::{LocalWorldId, LocalWorldSummary};
 use mclone_server::{StarterContentDescriptor, WorldGenerationProfile};
 
 const MAGIC: &[u8; 4] = b"MCWC";
@@ -94,8 +91,7 @@ pub(crate) fn decode(frame: &[u8]) -> Result<LocalWorldSummary, String> {
     summary.mclone_version = mclone_version;
     summary.backend_label = backend_label;
     summary.locked = locked;
-    summary.compatible = summary.storage_schema_version == LOCAL_WORLD_CATALOG_SCHEMA_VERSION
-        && summary.target_minecraft_version == LOCAL_WORLD_TARGET_MINECRAFT_VERSION;
+    summary.refresh_build_compatibility();
     Ok(summary)
 }
 

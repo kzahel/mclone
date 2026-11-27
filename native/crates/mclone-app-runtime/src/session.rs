@@ -447,7 +447,7 @@ impl SessionStorageIntent {
     pub fn remote_session(remote_addr: impl Into<String>) -> Self {
         Self {
             seed: None,
-            world_generation_profile: WorldGenerationProfile::default(),
+            world_generation_profile: WorldGenerationProfile::runtime_default(),
             starter_content: StarterContentDescriptor::Wild,
             remote_addr: Some(remote_addr.into()),
             world_dir: None,

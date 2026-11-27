@@ -64,7 +64,12 @@ pub const fn next_local_world_generation_profile(
     match profile {
         WorldGenerationProfile::McloneOverworldV1 => WorldGenerationProfile::McloneOverworldV2,
         WorldGenerationProfile::McloneOverworldV2 => WorldGenerationProfile::McloneOverworldV3,
-        WorldGenerationProfile::McloneOverworldV3 => WorldGenerationProfile::Overworld,
+        WorldGenerationProfile::McloneOverworldV3
+            if WorldGenerationProfile::Overworld.is_available() =>
+        {
+            WorldGenerationProfile::Overworld
+        }
+        WorldGenerationProfile::McloneOverworldV3 => WorldGenerationProfile::FlatGrassV1,
         WorldGenerationProfile::Overworld => WorldGenerationProfile::FlatGrassV1,
         WorldGenerationProfile::FlatGrassV1 => WorldGenerationProfile::SmallIslandV1,
         WorldGenerationProfile::SmallIslandV1 => WorldGenerationProfile::alpha_v1(false),
@@ -197,6 +202,7 @@ impl LocalWorldCreateOptions {
         &self,
         existing_ids: impl IntoIterator<Item = &'a LocalWorldId>,
     ) -> WorldCatalogResult<LocalWorldId> {
+        validate_world_generation_available(self.world_generation_profile)?;
         if let Some(id) = &self.requested_id {
             return Ok(id.clone());
         }
@@ -228,6 +234,12 @@ pub struct LocalWorldSummary {
 }
 
 impl LocalWorldSummary {
+    pub fn refresh_build_compatibility(&mut self) {
+        self.compatible = self.storage_schema_version == LOCAL_WORLD_CATALOG_SCHEMA_VERSION
+            && self.target_minecraft_version == LOCAL_WORLD_TARGET_MINECRAFT_VERSION
+            && self.world_generation_profile.is_available();
+    }
+
     pub fn new(
         id: LocalWorldId,
         display_name: impl Into<String>,
@@ -469,6 +481,7 @@ pub fn validate_delete_inactive_world(
 }
 
 pub fn validate_local_world_compatible(summary: &LocalWorldSummary) -> WorldCatalogResult<()> {
+    validate_world_generation_available(summary.world_generation_profile)?;
     if summary.compatible {
         return Ok(());
     }
@@ -480,6 +493,12 @@ pub fn validate_local_world_compatible(summary: &LocalWorldSummary) -> WorldCata
             summary.id, LOCAL_WORLD_CATALOG_SCHEMA_VERSION
         ),
     ))
+}
+
+fn validate_world_generation_available(profile: WorldGenerationProfile) -> WorldCatalogResult<()> {
+    profile.validate_availability().map_err(|message| {
+        WorldCatalogError::new(WorldCatalogErrorKind::UnsupportedOperation, message)
+    })
 }
 
 pub fn sort_local_world_summaries(worlds: &mut [LocalWorldSummary]) {
@@ -808,8 +827,7 @@ impl NativeWorldCatalog {
         }
 
         normalize_display_name(summary.display_name.clone())?;
-        summary.compatible = summary.storage_schema_version == LOCAL_WORLD_CATALOG_SCHEMA_VERSION
-            && summary.target_minecraft_version == LOCAL_WORLD_TARGET_MINECRAFT_VERSION;
+        summary.refresh_build_compatibility();
         Ok(summary)
     }
 
@@ -1266,7 +1284,11 @@ mod tests {
         );
         assert_eq!(
             next_local_world_generation_profile(WorldGenerationProfile::McloneOverworldV3),
-            WorldGenerationProfile::Overworld
+            if WorldGenerationProfile::Overworld.is_available() {
+                WorldGenerationProfile::Overworld
+            } else {
+                WorldGenerationProfile::FlatGrassV1
+            }
         );
         assert_eq!(
             next_local_world_generation_profile(WorldGenerationProfile::Overworld),
@@ -1300,6 +1322,29 @@ mod tests {
             !LOCAL_WORLD_PROCEDURAL_GENERATION_PROFILES
                 .contains(&WorldGenerationProfile::TopologyProbeV1)
         );
+    }
+
+    #[test]
+    fn reference_worlds_follow_build_availability_in_the_catalog() {
+        let profile = WorldGenerationProfile::Overworld;
+        let available = option_env!("MCLONE_PUBLIC_DISTRIBUTION").is_none();
+        let options = LocalWorldCreateOptions::new("Reference world", 12345)
+            .unwrap()
+            .with_world_generation_profile(profile);
+        assert_eq!(options.resolve_id([]).is_ok(), available);
+
+        let mut summary = LocalWorldSummary::new(
+            LocalWorldId::new("reference").unwrap(),
+            "Reference",
+            12345,
+            1,
+        )
+        .unwrap();
+        summary.world_generation_profile = profile;
+        summary.refresh_build_compatibility();
+        assert_eq!(summary.compatible, available);
+        assert_eq!(validate_local_world_compatible(&summary).is_ok(), available);
+        assert_eq!(summary.world_generation_profile, profile);
     }
 
     #[test]

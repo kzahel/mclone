@@ -213,12 +213,17 @@ const I64_MIN = -(1n << 63n);
 const I64_MAX = (1n << 63n) - 1n;
 const I32_MIN = -2_147_483_648;
 const I32_MAX = 2_147_483_647;
+declare const __MCLONE_PUBLIC_DISTRIBUTION__: boolean;
+export const TERRAIN_LAB_VANILLA_REFERENCE_ENABLED =
+  typeof __MCLONE_PUBLIC_DISTRIBUTION__ === "undefined"
+  || !__MCLONE_PUBLIC_DISTRIBUTION__;
+
 const PROFILES = new Set<TerrainLabProfile>([
   "mclone-overworld-v1",
   "mclone-overworld-v2",
   "mclone-overworld-v3",
-  "overworld",
 ]);
+if (TERRAIN_LAB_VANILLA_REFERENCE_ENABLED) PROFILES.add("overworld");
 const VISUAL_PROFILES = new Set<TerrainLabVisualProfile>([
   "mclone-original",
   "minecraft-reference",

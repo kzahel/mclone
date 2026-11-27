@@ -2,6 +2,8 @@
 # Build and deploy the native Rust/WASM web app to the existing Cloudflare Worker.
 set -euo pipefail
 
+export MCLONE_PUBLIC_DISTRIBUTION=1
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 DEPLOY_DIR="${MCLONE_NATIVE_WEB_DIST_DIR:-$PROJECT_DIR/dist-native-web}"

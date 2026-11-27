@@ -952,6 +952,10 @@ impl RealmServer {
         definition: crate::DimensionDefinition,
         world_dir: impl AsRef<Path>,
     ) -> ChunkStoreResult<Self> {
+        definition
+            .generation_profile
+            .validate_topology(definition.topology)
+            .map_err(ChunkStoreError::InvalidData)?;
         let store = crate::persistence::SqliteWorldStore::open_world_dir(world_dir)?;
         let seed = definition.seed;
         Ok(
@@ -970,6 +974,10 @@ impl RealmServer {
         world_dir: impl AsRef<Path>,
         policy: PlayerChunkTrackingPolicy,
     ) -> ChunkStoreResult<Self> {
+        definition
+            .generation_profile
+            .validate_topology(definition.topology)
+            .map_err(ChunkStoreError::InvalidData)?;
         let store = crate::persistence::SqliteWorldStore::open_world_dir(world_dir)?;
         let seed = definition.seed;
         Ok(
@@ -988,6 +996,10 @@ impl RealmServer {
         store: Box<dyn WorldStore + Send>,
         policy: PlayerChunkTrackingPolicy,
     ) -> ChunkStoreResult<Self> {
+        definition
+            .generation_profile
+            .validate_topology(definition.topology)
+            .map_err(ChunkStoreError::InvalidData)?;
         let seed = definition.seed;
         Ok(
             Self::with_scheduler_dimension_definition_and_player_chunk_tracking_policy(
@@ -1140,7 +1152,7 @@ impl RealmServer {
         policy: PlayerChunkTrackingPolicy,
     ) -> Self {
         let overworld_definition =
-            crate::DimensionDefinition::overworld(seed, WorldGenerationProfile::default());
+            crate::DimensionDefinition::overworld(seed, WorldGenerationProfile::runtime_default());
         Self::with_scheduler_dimension_definition_and_player_chunk_tracking_policy(
             realm_id,
             overworld_definition,
@@ -8780,6 +8792,10 @@ fn validate_world_metadata(
     requested_starter_content: StarterContentDescriptor,
     requested_behavior: WorldBehaviorProfile,
 ) -> ChunkStoreResult<()> {
+    metadata
+        .world_generation_profile
+        .validate_availability()
+        .map_err(ChunkStoreError::InvalidData)?;
     if metadata.seed != requested_seed {
         return Err(ChunkStoreError::InvalidData(format!(
             "world seed mismatch: stored {}, requested {requested_seed}",

@@ -192,7 +192,7 @@ fn web_dimension_definition(
     generation_profile: &str,
     world_topology: &str,
 ) -> Result<mclone_server::DimensionDefinition, String> {
-    let generation_profile = WorldGenerationProfile::parse_label(generation_profile)?;
+    let generation_profile = WorldGenerationProfile::parse_available_label(generation_profile)?;
     let topology = parse_world_topology_arg("worldTopology", world_topology)
         .map_err(|error| error.to_string())?;
     let mut definition = mclone_server::DimensionDefinition::overworld(seed, generation_profile);
@@ -2623,6 +2623,10 @@ impl WebIntegratedServerStartup {
         let stored_world_metadata_present = metadata.is_some();
         let definition =
             web_dimension_definition_for_startup_state(&self.config, dimension.as_ref());
+        definition
+            .generation_profile
+            .validate_topology(definition.topology)
+            .map_err(|error| JsValue::from_str(&error))?;
         let store = Box::new(RecordExecutorWorldStore::new(
             WebPersistenceRecordExecutor::new(Rc::clone(&state)),
             true,
@@ -3016,7 +3020,7 @@ impl McloneWebIntegratedServerWorker {
 
     #[wasm_bindgen(js_name = setWorldGenerationProfile)]
     pub fn set_world_generation_profile(&mut self, profile: String) -> Result<(), JsValue> {
-        let profile = WorldGenerationProfile::parse_label(&profile)
+        let profile = WorldGenerationProfile::parse_available_label(&profile)
             .map_err(|error| JsValue::from_str(&error))?;
         self.server
             .set_world_generation_profile(profile)

@@ -38,6 +38,7 @@ pub struct TerrainLabVanillaLodCompiler {
 impl TerrainLabVanillaLodCompiler {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: String) -> Result<TerrainLabVanillaLodCompiler, JsValue> {
+        mclone_worldgen::require_vanilla_overworld_reference().map_err(js_error)?;
         let seed = seed
             .trim()
             .parse::<i64>()
@@ -127,6 +128,7 @@ pub struct TerrainLabVanillaMacroCompiler {
 impl TerrainLabVanillaMacroCompiler {
     #[wasm_bindgen(constructor)]
     pub fn new(seed: String) -> Result<TerrainLabVanillaMacroCompiler, JsValue> {
+        mclone_worldgen::require_vanilla_overworld_reference().map_err(js_error)?;
         let seed = seed
             .trim()
             .parse::<i64>()

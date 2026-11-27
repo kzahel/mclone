@@ -35,6 +35,18 @@ pub mod terrain_analysis;
 pub mod terrain_preview;
 pub mod terrain_vegetation;
 
+/// Release packaging sets this at compile time for every engine and worker.
+pub const VANILLA_OVERWORLD_REFERENCE_ENABLED: bool =
+    option_env!("MCLONE_PUBLIC_DISTRIBUTION").is_none();
+
+pub fn require_vanilla_overworld_reference() -> Result<(), String> {
+    if VANILLA_OVERWORLD_REFERENCE_ENABLED {
+        Ok(())
+    } else {
+        Err("the Vanilla 1.17 Overworld reference is disabled in distributed builds".to_owned())
+    }
+}
+
 pub fn target_minecraft_version() -> &'static str {
     mclone_core::TARGET_MINECRAFT_VERSION
 }

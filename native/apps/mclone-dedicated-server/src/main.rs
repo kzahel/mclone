@@ -109,7 +109,8 @@ impl Cli {
                         "--generation-profile requires overworld, flat-grass-v1, small-island-v1, mclone-overworld-v1, topology-probe-v1, alpha-v1, alpha-v1-winter, beta-v1, or authored-only",
                     )?;
                     cli.world_generation_profile =
-                        WorldGenerationProfile::parse_label(&value).map_err(anyhow::Error::msg)?;
+                        WorldGenerationProfile::parse_available_label(&value)
+                            .map_err(anyhow::Error::msg)?;
                 }
                 "--world-topology" => {
                     let value = args.next().context(
@@ -263,8 +264,12 @@ fn run_server(cli: Cli) -> Result<()> {
         if cli.world.is_persistent() {
             bail!("--multi-client-smoke cannot be combined with persistent world arguments");
         }
-        if cli.world_generation_profile != WorldGenerationProfile::Overworld {
-            bail!("--multi-client-smoke requires --generation-profile overworld");
+        let smoke_profile = WorldGenerationProfile::runtime_default();
+        if cli.world_generation_profile != smoke_profile {
+            bail!(
+                "--multi-client-smoke requires --generation-profile {}",
+                smoke_profile.label()
+            );
         }
         if !cli.world_topology.is_unbounded() {
             bail!("--multi-client-smoke requires --world-topology plane");

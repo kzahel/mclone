@@ -68,6 +68,7 @@ done
 case "$BUILD_TYPE" in
     release|Release|RELEASE)
         BUILD_TYPE=release
+        export MCLONE_PUBLIC_DISTRIBUTION=1
         CARGO_PROFILE_ARGS=(--release)
         GRADLE_TASK=assembleRelease
         APK_PATH=android-xr/app/build/outputs/apk/release/app-release.apk

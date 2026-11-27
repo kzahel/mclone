@@ -125,7 +125,10 @@ impl TerrainPreviewProfile {
             }
             "mclone-overworld-v2" | "mclone-v2" => Ok(Self::McloneOverworldV2),
             "mclone-overworld-v3" | "mclone-v3" => Ok(Self::McloneOverworldV3),
-            "overworld" | "vanilla" | "vanilla-1.17.1" => Ok(Self::VanillaOverworld),
+            "overworld" | "vanilla" | "vanilla-1.17.1" => {
+                crate::require_vanilla_overworld_reference()?;
+                Ok(Self::VanillaOverworld)
+            }
             other => Err(format!(
                 "terrain preview profile must be mclone-overworld-v1, mclone-overworld-v2, \
                  mclone-overworld-v3, continental-ecoregion-candidate-v1, or overworld, \
@@ -217,6 +220,9 @@ impl TerrainPreviewRequest {
     }
 
     pub fn validate(self) -> Result<ValidatedTerrainPreviewRequest, String> {
+        if self.profile == TerrainPreviewProfile::VanillaOverworld {
+            crate::require_vanilla_overworld_reference()?;
+        }
         if !self.sample_spacing.is_power_of_two()
             || !(TERRAIN_PREVIEW_MIN_SAMPLE_SPACING..=TERRAIN_PREVIEW_MAX_SAMPLE_SPACING)
                 .contains(&self.sample_spacing)

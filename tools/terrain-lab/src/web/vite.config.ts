@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const publicDistribution = process.env.MCLONE_PUBLIC_DISTRIBUTION !== undefined;
 const terrainLabRoot = path.resolve(webRoot, "..", "..");
 const repositoryRoot = path.resolve(terrainLabRoot, "..", "..");
 const firstPartyPackRoot = path.join(
@@ -28,6 +29,7 @@ const crossOriginIsolationHeaders = {
 export default defineConfig({
   base: "/terrain/",
   root: webRoot,
+  define: { __MCLONE_PUBLIC_DISTRIBUTION__: JSON.stringify(publicDistribution) },
   plugins: [react(), localFirstPartyPacks()],
   server: {
     host: "127.0.0.1",
@@ -56,7 +58,7 @@ function localFirstPartyPacks(): Plugin {
   }): void => {
     middlewares.use((request, response, next) => {
       const pathname = new URL(request.url ?? "/", "http://terrain.local").pathname;
-      if (pathname === "/reference/minecraft-1.17.1/extracted.zip") {
+      if (!publicDistribution && pathname === "/reference/minecraft-1.17.1/extracted.zip") {
         streamPack(response, minecraftReferencePack, "Minecraft reference pack");
         return;
       }

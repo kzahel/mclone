@@ -72,6 +72,11 @@ gameplay. It is already the product default; there is no future parity fork to
 wait for. Minecraft Java 1.17.1 and the stored `overworld` profile are optional
 comparative/legacy surfaces, not a reference lock on product work.
 
+The legacy `overworld` profile is available in local development builds.
+Distributed builds reject its startup and generation requests and leave its
+stored identity intact. The [provenance topic](code-and-asset-provenance.md)
+tracks the remaining shared code and generator-provider boundary.
+
 The accepted continental/ecoregional direction lives in
 [`continental-ecoregion-planning.md`](continental-ecoregion-planning.md).
 Its first exploration may change `mclone-overworld-v1` substantially. If

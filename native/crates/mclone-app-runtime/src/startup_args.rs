@@ -411,10 +411,12 @@ impl StartupArgState {
                 self.scene.seed = parse_i64_arg(ARG_SEED, args.next())?;
             }
             ARG_GENERATION_PROFILE => {
-                self.scene.world_generation_profile = WorldGenerationProfile::parse_label(
-                    &parse_string_arg(ARG_GENERATION_PROFILE, args.next())?,
-                )
-                .map_err(anyhow::Error::msg)?;
+                self.scene.world_generation_profile =
+                    WorldGenerationProfile::parse_available_label(&parse_string_arg(
+                        ARG_GENERATION_PROFILE,
+                        args.next(),
+                    )?)
+                    .map_err(anyhow::Error::msg)?;
                 self.apply_alpha_winter_override();
             }
             ARG_STARTER_CONTENT => {
@@ -569,10 +571,12 @@ impl StartupArgState {
                 self.scene.seed = parse_i64_arg(QUERY_SEED, value)?;
             }
             QUERY_GENERATION_PROFILE => {
-                self.scene.world_generation_profile = WorldGenerationProfile::parse_label(
-                    &parse_string_arg(QUERY_GENERATION_PROFILE, value)?,
-                )
-                .map_err(anyhow::Error::msg)?;
+                self.scene.world_generation_profile =
+                    WorldGenerationProfile::parse_available_label(&parse_string_arg(
+                        QUERY_GENERATION_PROFILE,
+                        value,
+                    )?)
+                    .map_err(anyhow::Error::msg)?;
                 self.apply_alpha_winter_override();
             }
             QUERY_STARTER_CONTENT => {
