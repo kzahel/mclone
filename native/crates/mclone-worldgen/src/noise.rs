@@ -78,6 +78,10 @@ impl SeedDomain {
     pub fn derive(self, seed: i64) -> i64 {
         splitmix64((seed as u64) ^ self.0) as i64
     }
+
+    pub(crate) fn hash_coordinates(self, seed: i64, x: i64, z: i64) -> u64 {
+        original_lattice_hash(seed, self, x, z)
+    }
 }
 
 /// Smooth two-dimensional lattice value noise for original mclone content.

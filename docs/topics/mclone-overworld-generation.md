@@ -206,6 +206,18 @@ fixtures, same-host generation comparison, a zero-fluid-work 3,600-frame
 movement soak, and internally inspected RD16 cards pass. Human Review 1 is
 pending.
 
+Decoration revision 17 gives V1 wetland cover and river rocks Mclone-owned
+coordinate hashing. Wetland cover and river rocks have independent seed
+domains keyed by the world seed and canonical chunk. Placement choices use
+local site coordinates, including when the cylinder evaluates a lifted copy
+of a chunk. Lily pads and reeds still require inland water or supported banks.
+River rocks use a rotated dry-bank footprint with a small crown and taper on
+slopes. The shared biome feature tables retain their existing placement path.
+The wetland and river fixtures match between adjacent-chunk batches and
+individual generation. The existing cylinder seam fixtures pass. Native
+captures show both regions, the browser composition capture shows the same
+wetland, and the generated-world mallard and egg reload test passes.
+
 Field revision 21 is the current production terrain. Tactical 264 routes
 continuous quiet, rolling, ridge/valley, broad-basin, and mountain intent
 through the existing periodic fields. Objective geometry, parity, topology,

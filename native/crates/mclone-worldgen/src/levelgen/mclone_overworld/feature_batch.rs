@@ -926,9 +926,9 @@ mod tests {
 
         assert_eq!(
             decoration_counts,
-            [50, 446, 208, 1_446, 108, 0, 6, 13, 77, 75]
+            [50, 446, 208, 1_443, 108, 0, 6, 13, 80, 75]
         );
-        assert_eq!(hash, 14_527_017_474_575_156_910);
+        assert_eq!(hash, 15_118_679_441_793_040_292);
 
         let source =
             McloneVegetationSource::new(12_345, McloneOverworldSamplingTopology::Unbounded);
@@ -1148,6 +1148,43 @@ mod tests {
     }
 
     #[test]
+    fn shore_decoration_matches_independent_chunk_generation() {
+        for (seed, center, decoration_blocks) in [
+            (12_345, ChunkPos::new(-142, -51), [LILY_PAD, SUGAR_CANE]),
+            (
+                -98_765,
+                ChunkPos::new(47, 102),
+                [COBBLESTONE, MOSSY_COBBLESTONE],
+            ),
+        ] {
+            let targets = (center.z - 1..=center.z + 1)
+                .rev()
+                .flat_map(|z| {
+                    (center.x - 1..=center.x + 1)
+                        .rev()
+                        .map(move |x| ChunkPos::new(x, z))
+                })
+                .collect::<Vec<_>>();
+            let combined = McloneOverworldFeatureDependencyCache::new()
+                .generate_features_chunks(seed, targets.iter().copied());
+            assert!(combined.chunks.values().any(|chunk| {
+                decoration_blocks
+                    .iter()
+                    .any(|&block| chunk.block_count(block) > 0)
+            }));
+
+            let mut independent_cache = McloneOverworldFeatureDependencyCache::new();
+            for target in targets.into_iter().rev() {
+                let independent = independent_cache.generate_features_chunks(seed, [target]);
+                assert!(
+                    combined.chunks[&target] == independent.chunks[&target],
+                    "shore decoration changed between a batch and a single target at {target:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn reviewed_landforms_pin_final_decorated_payloads() {
         let receipts = [
             (-98_765, ChunkPos::new(-186, 25)),
@@ -1175,7 +1212,7 @@ mod tests {
             [
                 ([0, 0, 0, 0], 14_572_546_530_249_955_333),
                 ([0, 2, 0, 0], 3_042_644_276_474_332_076),
-                ([0, 1, 0, 0], 9_715_722_375_109_045_949),
+                ([0, 1, 0, 0], 6_354_289_901_243_156_413),
             ]
         );
     }

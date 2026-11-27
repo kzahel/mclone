@@ -16,7 +16,6 @@ use crate::feature::{
 use crate::levelgen::profile::PLAINS_BIOME_ID;
 use crate::noise::SeedDomain;
 use crate::placement::{BlockPos, ConfiguredDecorator, HeightmapType};
-use crate::prng::WorldgenRandom;
 
 use super::biomes::{
     MCLONE_OVERWORLD_FOREST_BIOME_ID, MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
@@ -25,7 +24,7 @@ use super::biomes::{
 };
 use super::fields::{McloneOverworldSampler, McloneOverworldSamplingTopology};
 
-pub const MCLONE_OVERWORLD_DECORATION_REVISION: &str = "mclone-overworld-v1-decoration-16";
+pub const MCLONE_OVERWORLD_DECORATION_REVISION: &str = "mclone-overworld-v1-decoration-17";
 
 const WILDFLOWER_STATES: [WeightedBlockState; 2] = [
     WeightedBlockState::new(DANDELION, 2),
@@ -57,6 +56,35 @@ const RIVER_ROCK_BANK_OFFSETS: [(i32, i32); 16] = [
     (-6, 3),
     (-6, -3),
 ];
+
+enum ShoreChoice {
+    FirstWaterSite = 1,
+    LilyPad = 2,
+    ReedClump = 3,
+    FirstReedBank = 4,
+    TallReed = 5,
+    RockPresent = 6,
+    FirstRockBank = 7,
+    RockMaterial = 8,
+    RockOrientation = 9,
+    RockCrown = 10,
+}
+
+impl ShoreChoice {
+    fn pick(self, chunk_seed: i64, x: i32, z: i32, count: usize) -> usize {
+        let hash = SeedDomain::new(self as u64).hash_coordinates(chunk_seed, x.into(), z.into());
+        (hash % count as u64) as usize
+    }
+}
+
+fn shore_chunk_seed(seed: i64, domain: SeedDomain, region: &FeatureRegion) -> i64 {
+    // Periodic generation may evaluate a lifted copy of the canonical chunk.
+    domain.hash_coordinates(
+        seed,
+        region.decoration_chunk_x().into(),
+        region.decoration_chunk_z().into(),
+    ) as i64
+}
 
 pub(super) fn decorate_mclone_overworld_center(seed: i64, region: &mut FeatureRegion) {
     decorate_mclone_overworld_center_with_topology(
@@ -102,16 +130,9 @@ pub(super) fn decorate_mclone_overworld_center_with_topology(
 }
 
 fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOverworldSampler) {
-    let identity_min_x = chunk_min_block_coord(region.decoration_chunk_x());
-    let identity_min_z = chunk_min_block_coord(region.decoration_chunk_z());
+    let chunk_seed = shore_chunk_seed(seed, MCLONE_OVERWORLD_WETLAND_COVER_DOMAIN, region);
     let work_min_x = chunk_min_block_coord(region.center_chunk_x());
     let work_min_z = chunk_min_block_coord(region.center_chunk_z());
-    let mut random = WorldgenRandom::default();
-    random.set_decoration_seed(
-        MCLONE_OVERWORLD_WETLAND_COVER_DOMAIN.derive(seed),
-        identity_min_x,
-        identity_min_z,
-    );
     let mut water_sites = Vec::new();
     for local_z in (1..16).step_by(2) {
         for local_x in (1..16).step_by(2) {
@@ -141,13 +162,17 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
         return;
     }
 
-    let site_start = random.next_int_bound(water_sites.len() as i32) as usize;
+    let site_start = ShoreChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
     let mut lily_pads = 0;
     let mut reed_clumps = 0;
     for site_offset in 0..water_sites.len().min(WETLAND_COVER_WATER_SITE_LIMIT) {
         let (water_x, water_surface_y, water_z) =
             water_sites[(site_start + site_offset) % water_sites.len()];
-        if lily_pads < WETLAND_COVER_MAX_LILY_PADS && random.next_int_bound(3) == 0 {
+        let site_x = water_x - work_min_x;
+        let site_z = water_z - work_min_z;
+        if lily_pads < WETLAND_COVER_MAX_LILY_PADS
+            && ShoreChoice::LilyPad.pick(chunk_seed, site_x, site_z, 3) == 0
+        {
             let lily_pos = BlockPos::new(water_x, water_surface_y, water_z);
             if region.block_at_world(lily_pos) == Some(AIR)
                 && region.set_block_world(lily_pos, LILY_PAD)
@@ -155,10 +180,13 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
                 lily_pads += 1;
             }
         }
-        if reed_clumps >= WETLAND_COVER_MAX_REED_CLUMPS || random.next_int_bound(2) != 0 {
+        if reed_clumps >= WETLAND_COVER_MAX_REED_CLUMPS
+            || ShoreChoice::ReedClump.pick(chunk_seed, site_x, site_z, 2) != 0
+        {
             continue;
         }
-        let offset_start = random.next_int_bound(WETLAND_REED_OFFSETS.len() as i32) as usize;
+        let offset_start =
+            ShoreChoice::FirstReedBank.pick(chunk_seed, site_x, site_z, WETLAND_REED_OFFSETS.len());
         for offset in 0..WETLAND_REED_OFFSETS.len() {
             let (dx, dz) =
                 WETLAND_REED_OFFSETS[(offset_start + offset) % WETLAND_REED_OFFSETS.len()];
@@ -187,7 +215,7 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
             {
                 continue;
             }
-            if random.next_boolean() {
+            if ShoreChoice::TallReed.pick(chunk_seed, x - work_min_x, z - work_min_z, 2) == 0 {
                 let upper = BlockPos::new(reed_pos.x, reed_pos.y + 1, reed_pos.z);
                 if region.block_at_world(upper) == Some(AIR) {
                     region.set_block_world(upper, SUGAR_CANE);
@@ -235,16 +263,12 @@ fn place_sparse_watercourse_rock(
     region: &mut FeatureRegion,
     sampler: McloneOverworldSampler,
 ) {
-    let identity_min_x = chunk_min_block_coord(region.decoration_chunk_x());
-    let identity_min_z = chunk_min_block_coord(region.decoration_chunk_z());
+    let chunk_seed = shore_chunk_seed(seed, MCLONE_OVERWORLD_RIVER_ROCK_DOMAIN, region);
+    if ShoreChoice::RockPresent.pick(chunk_seed, 0, 0, 2) != 0 {
+        return;
+    }
     let work_min_x = chunk_min_block_coord(region.center_chunk_x());
     let work_min_z = chunk_min_block_coord(region.center_chunk_z());
-    let mut random = WorldgenRandom::default();
-    random.set_decoration_seed(
-        MCLONE_OVERWORLD_RIVER_ROCK_DOMAIN.derive(seed),
-        identity_min_x,
-        identity_min_z,
-    );
     let mut water_sites = Vec::new();
     for local_z in (1..16).step_by(2) {
         for local_x in (1..16).step_by(2) {
@@ -269,54 +293,47 @@ fn place_sparse_watercourse_rock(
     if water_sites.is_empty() {
         return;
     }
-    if random.next_int_bound(2) != 0 {
-        return;
-    }
-    let water_start = random.next_int_bound(water_sites.len() as i32) as usize;
-    let offset_start = random.next_int_bound(RIVER_ROCK_BANK_OFFSETS.len() as i32) as usize;
+    let water_start = ShoreChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
     for water_offset in 0..water_sites.len().min(RIVER_ROCK_WATER_SITE_LIMIT) {
         let (water_x, water_surface_y, water_z) =
             water_sites[(water_start + water_offset) % water_sites.len()];
+        let offset_start = ShoreChoice::FirstRockBank.pick(
+            chunk_seed,
+            water_x - work_min_x,
+            water_z - work_min_z,
+            RIVER_ROCK_BANK_OFFSETS.len(),
+        );
         for bank_offset in 0..RIVER_ROCK_BANK_OFFSETS.len() {
             let (dx, dz) = RIVER_ROCK_BANK_OFFSETS
                 [(offset_start + bank_offset) % RIVER_ROCK_BANK_OFFSETS.len()];
             let x = water_x + dx;
             let z = water_z + dz;
-            let Some(ground_y) = region.height_at(HeightmapType::OceanFloorWg, x, z) else {
+            let Some(ground_y) = rock_bank_height(region, x, z) else {
                 continue;
             };
-            let Some(world_surface_y) = region.height_at(HeightmapType::WorldSurfaceWg, x, z)
-            else {
-                continue;
-            };
-            if ground_y != world_surface_y || (ground_y - water_surface_y).abs() > 4 {
-                continue;
-            }
-            let support = region.block_at_world(BlockPos::new(x, ground_y - 1, z));
-            if !support.is_some_and(|block| {
-                matches!(
-                    block,
-                    GRASS_BLOCK | DIRT | COARSE_DIRT | STONE | ANDESITE | SAND | GRAVEL
-                )
-            }) {
+            if (ground_y - water_surface_y).abs() > 4 {
                 continue;
             }
             let terrain = sampler.sample(x, z);
             if terrain.continentalness <= 0.0 {
                 continue;
             }
-            let state = if terrain.climate.moisture >= 0.18 && random.next_boolean() {
+            let site_x = x - work_min_x;
+            let site_z = z - work_min_z;
+            let material = ShoreChoice::RockMaterial.pick(chunk_seed, site_x, site_z, 8);
+            let state = if terrain.climate.moisture >= 0.18 && material < 4 {
                 MOSSY_COBBLESTONE
-            } else if random.next_int_bound(4) == 0 {
+            } else if material % 4 == 0 {
                 ANDESITE
             } else {
                 COBBLESTONE
             };
-            if place_watercourse_rock_blob(
+            if place_watercourse_rock(
                 region,
-                &mut random,
                 BlockPos::new(x, ground_y, z),
                 state,
+                ShoreChoice::RockOrientation.pick(chunk_seed, site_x, site_z, 4),
+                ShoreChoice::RockCrown.pick(chunk_seed, site_x, site_z, 2) == 0,
             ) {
                 return;
             }
@@ -324,44 +341,56 @@ fn place_sparse_watercourse_rock(
     }
 }
 
-fn place_watercourse_rock_blob(
+fn rock_bank_height(region: &mut FeatureRegion, x: i32, z: i32) -> Option<i32> {
+    let ground_y = region.height_at(HeightmapType::OceanFloorWg, x, z)?;
+    if region.height_at(HeightmapType::WorldSurfaceWg, x, z)? != ground_y
+        || region.block_at_world(BlockPos::new(x, ground_y, z))? != AIR
+        || !matches!(
+            region.block_at_world(BlockPos::new(x, ground_y - 1, z))?,
+            GRASS_BLOCK | DIRT | COARSE_DIRT | STONE | ANDESITE | SAND | GRAVEL
+        )
+    {
+        return None;
+    }
+    Some(ground_y)
+}
+
+fn place_watercourse_rock(
     region: &mut FeatureRegion,
-    random: &mut WorldgenRandom,
     origin: BlockPos,
     state: RawBlockId,
+    orientation: usize,
+    raised_crown: bool,
 ) -> bool {
-    let mut center = origin;
-    let mut placed = false;
-    for _ in 0..3 {
-        let radius_x = random.next_int_bound(2);
-        let radius_y = random.next_int_bound(2);
-        let radius_z = random.next_int_bound(2);
-        let radius = (radius_x + radius_y + radius_z) as f32 * 0.333 + 0.5;
-        let radius_squared = radius * radius;
-        for x in center.x - radius_x..=center.x + radius_x {
-            for y in center.y - radius_y..=center.y + radius_y {
-                for z in center.z - radius_z..=center.z + radius_z {
-                    let dx = x as f32 + 0.5 - center.x as f32;
-                    let dy = y as f32 + 0.5 - center.y as f32;
-                    let dz = z as f32 + 0.5 - center.z as f32;
-                    if dx * dx + dy * dy + dz * dz > radius_squared {
-                        continue;
-                    }
-                    let pos = BlockPos::new(x, y, z);
-                    if region.block_at_world(pos).is_some_and(is_water) {
-                        continue;
-                    }
-                    placed |= region.set_block_world(pos, state);
-                }
-            }
-        }
-        center = BlockPos::new(
-            center.x - 1 + random.next_int_bound(2),
-            center.y - random.next_int_bound(2),
-            center.z - 1 + random.next_int_bound(2),
-        );
+    if !region.set_block_world(origin, state) {
+        return false;
     }
-    placed
+
+    region.set_block_world(BlockPos::new(origin.x, origin.y - 1, origin.z), state);
+    if raised_crown {
+        let crown = BlockPos::new(origin.x, origin.y + 1, origin.z);
+        if region.block_at_world(crown) == Some(AIR) {
+            region.set_block_world(crown, state);
+        }
+    }
+
+    // The footprint follows the adjacent dry ground and tapers off on slopes.
+    for (along, across) in [(-1, 0), (1, 0), (0, 1), (1, 1)] {
+        let (dx, dz) = match orientation {
+            0 => (along, across),
+            1 => (-across, along),
+            2 => (-along, -across),
+            _ => (across, -along),
+        };
+        let x = origin.x + dx;
+        let z = origin.z + dz;
+        if let Some(y) = rock_bank_height(region, x, z)
+            && (origin.y - 1..=origin.y).contains(&y)
+        {
+            region.set_block_world(BlockPos::new(x, y, z), state);
+        }
+    }
+    true
 }
 
 fn feature_table(
