@@ -41,15 +41,6 @@ struct VertexOutput {
     @location(6) @interpolate(flat) view_index: i32,
 };
 
-fn dimension_brightness(light_level: f32) -> f32 {
-    let normalized = clamp(light_level, 0.0, 15.0) / 15.0;
-    return normalized / (4.0 - 3.0 * normalized);
-}
-
-fn lerp_vec3(left: vec3<f32>, right: vec3<f32>, delta: f32) -> vec3<f32> {
-    return left + (right - left) * delta;
-}
-
 // __MCLONE_TARGET_COLOR_TRANSFER_WGSL__
 
 fn apply_color_profile(color: vec4<f32>, uniforms: ViewUniforms) -> vec4<f32> {
@@ -59,22 +50,7 @@ fn apply_color_profile(color: vec4<f32>, uniforms: ViewUniforms) -> vec4<f32> {
     );
 }
 
-fn lightmap_color(light_level: f32, sky_light_level: f32, sky_darken_value: f32) -> vec3<f32> {
-    let sky_darken = clamp(sky_darken_value, 0.0, 1.0);
-    let sky = dimension_brightness(sky_light_level) * (sky_darken * 0.95 + 0.05);
-    let block = dimension_brightness(light_level) * 1.5;
-    var color = vec3<f32>(
-        block,
-        block * ((block * 0.6 + 0.4) * 0.6 + 0.4),
-        block * (block * block * 0.6 + 0.4),
-    );
-    let sky_tint = lerp_vec3(vec3<f32>(sky_darken, sky_darken, 1.0), vec3<f32>(1.0), 0.35);
-    color += sky_tint * sky;
-    color = lerp_vec3(color, vec3<f32>(0.75), 0.04);
-    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-    color = lerp_vec3(color, vec3<f32>(0.75), 0.04);
-    return clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-}
+// MCLONE_LIGHTMAP_FUNCTION
 
 // __MCLONE_SEASONAL_APPEARANCE_WGSL__
 
@@ -116,7 +92,7 @@ fn apply_fog(
         uniforms.fog_color,
         uniforms.fog_distances,
     );
-    return vec4<f32>(lerp_vec3(color.rgb, uniforms.fog_color.rgb, fog_factor), color.a);
+    return vec4<f32>(mix(color.rgb, uniforms.fog_color.rgb, fog_factor), color.a);
 }
 
 fn shade_texel(input: VertexOutput, texel: vec4<f32>, uniforms: ViewUniforms) -> vec4<f32> {

@@ -126,8 +126,13 @@ Landed pieces:
 - Textured meshing now reads packed sky light across omitted all-air sky
   sections using Java `SkyLightSectionStorage.getLightValue(...)` semantics:
   exact layer first, then the next sky layer above, then full sky above data.
-- The chunk shader decodes packed sky/block values through a first Java
-  `LightTexture` lightmap port, with a native/headless fullbright toggle.
+- The shared Mclone lightmap converts packed sky and block light to a surface
+  tint. Squared light levels, cool nights, warm emitters, and an ambient floor
+  give the rendering its light response. The mesh and solver keep their packed
+  light contract. Chunks, entities, and grass share the same WGSL across normal
+  and multiview draws. Distant terrain uses the Rust evaluation at full sky
+  exposure. Fixed sky cycles use a smooth daylight transition, and seasonal
+  sky profiles supply their own daylight. The fullbright toggle remains.
 - Textured meshing has a first Java-shaped
   `ModelBlockRenderer.AmbientOcclusionFace` port: side and corner neighbor
   sampling, Java `calculateShape(...)` flags, non-cubic `SizeInfo` weighting,
@@ -172,10 +177,6 @@ Known gaps:
   occlusion.
 - Live block changes do not call `checkBlock`, do not publish light deltas, and
   do not dirty render sections by changed light sections.
-- Rendering now uses the stable Java `LightTexture` brightness ramp and
-  clear-weather sky-darken curve, but does not yet allocate the exact 16x16 GPU
-  lightmap texture or port torch flicker, gamma, night vision, conduit power,
-  boss-world darkening, rain, or thunder effects.
 - Model AO now has Java's non-cubic shape-weight branch and current-block
   Java-shaped render facts, but native still lacks a full generated vanilla
   block-state facts source and exact voxel-shape tables for future block
@@ -583,7 +584,7 @@ Current native entry points:
 | persistence roundtrip | `native/crates/mclone-server/src/persistence.rs` |
 | mesh light sampling | `native/crates/mclone-mesh/src/builder.rs` |
 | textured vertex payload | `native/crates/mclone-mesh/src/data.rs` |
-| shader consumption | `native/crates/mclone-render/src/shaders/chunk_textured.wgsl` |
+| packed light to surface tint | `native/crates/mclone-render/src/light_texture.rs` and `native/crates/mclone-render/src/shaders/lightmap.wgsl` |
 | fullbright toggle | `native/crates/mclone-render/src/chunk.rs`, `native/apps/mclone-native-client/src/cli.rs` |
 
 ## Module Shape Policy
@@ -611,7 +612,6 @@ Preferred native shape as the real solver lands:
 | `SkyLightEngine` | `mclone-light/src/sky_engine.rs` |
 | `LevelLightEngine` | `mclone-light/src/level_engine.rs` |
 | `ThreadedLevelLightEngine`-like scheduling | `mclone-server`, as a scheduler/mailbox wrapper around `mclone_light` |
-| render `LightTexture` | `mclone-render`, consuming packed light/lightmap inputs only |
 | `ModelBlockRenderer` AO sampling | `mclone-mesh`, as renderer-facing mesh vertex/light data, not solver state |
 
 Rules:
@@ -995,11 +995,11 @@ Improve Mclone visual quality after stored light is correct.
 
 Scope:
 
-- Consult Java `BlockModelRenderer`, `ModelBlockRenderer`, and `LightTexture`
+- Consult Java `BlockModelRenderer` and `ModelBlockRenderer`
   only when a scoped task compares or changes retained behavior.
-- First Java `LightTexture` lightmap behavior is in `mclone-render`; next,
-  decide whether exact dynamic 16x16 GPU texture allocation is needed or whether
-  the procedural shader curve remains sufficient.
+- Tune the shared Mclone light response from in-game daylight, night, and
+  mixed-light scenes. Compare exact and distant terrain in the same view when
+  tuning sky exposure or the night palette.
 - First Java `ModelBlockRenderer.AmbientOcclusionFace` sampling/blending is in
   `mclone-mesh`, including `calculateShape(...)`, the non-cubic `SizeInfo`
   weighting branch for partial boxes, and current terrain-MVP

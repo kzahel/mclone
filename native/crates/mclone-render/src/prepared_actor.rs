@@ -178,7 +178,10 @@ impl PreparedActorSharedResources {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_prepared_actor_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                crate::fog::inject_fog_wgsl(include_str!("shaders/prepared_actor.wgsl")).into(),
+                crate::light_texture::lit_shader_source(include_str!(
+                    "shaders/prepared_actor.wgsl"
+                ))
+                .into(),
             ),
         });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -191,7 +194,7 @@ impl PreparedActorSharedResources {
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("mclone_prepared_actor_multiview_shader"),
                 source: wgpu::ShaderSource::Wgsl(
-                    crate::fog::inject_fog_wgsl(include_str!(
+                    crate::light_texture::lit_shader_source(include_str!(
                         "shaders/prepared_actor_multiview.wgsl"
                     ))
                     .into(),
@@ -1810,7 +1813,7 @@ mod tests {
     #[test]
     fn prepared_actor_shaders_validate_for_direct_and_multiview() {
         let direct_source =
-            crate::fog::inject_fog_wgsl(include_str!("shaders/prepared_actor.wgsl"));
+            crate::light_texture::lit_shader_source(include_str!("shaders/prepared_actor.wgsl"));
         let direct = naga::front::wgsl::parse_str(&direct_source).expect("direct WGSL parses");
         naga::valid::Validator::new(
             naga::valid::ValidationFlags::all(),
@@ -1818,8 +1821,9 @@ mod tests {
         )
         .validate(&direct)
         .expect("direct WGSL validates");
-        let multiview_source =
-            crate::fog::inject_fog_wgsl(include_str!("shaders/prepared_actor_multiview.wgsl"));
+        let multiview_source = crate::light_texture::lit_shader_source(include_str!(
+            "shaders/prepared_actor_multiview.wgsl"
+        ));
         let multiview =
             naga::front::wgsl::parse_str(&multiview_source).expect("multiview WGSL parses");
         naga::valid::Validator::new(

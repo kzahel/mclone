@@ -3980,7 +3980,7 @@ impl SelectedPlacedMultiviewRenderer<'_> {
 
 fn textured_shader_source(template: &str) -> String {
     let template = crate::seasonal_appearance::inject_seasonal_appearance_wgsl(template);
-    let template = crate::fog::inject_fog_wgsl(&template);
+    let template = crate::light_texture::lit_shader_source(&template);
     mclone_render_color::inject_target_color_transfer_wgsl(&template)
         .expect("textured chunk WGSL has one target-color transfer marker")
 }
@@ -7573,6 +7573,27 @@ mod tests {
                     "ordinary terrain shader unexpectedly contains `{placed_uniform}`"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn textured_terrain_shader_variants_validate_with_shared_lighting() {
+        for source in [
+            textured_shader_source(include_str!("shaders/chunk_textured.wgsl")),
+            textured_shader_source(include_str!("shaders/chunk_textured_multiview.wgsl")),
+            textured_shader_source(include_str!("shaders/chunk_textured_placed.wgsl")),
+            textured_shader_source(include_str!("shaders/chunk_textured_placed_multiview.wgsl")),
+            clipped_placed_shader_source(),
+            clipped_placed_multiview_shader_source(),
+        ] {
+            let module = naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&source)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::MULTIVIEW,
+            )
+            .validate(&module)
+            .expect("textured terrain WGSL validates");
         }
     }
 

@@ -25,6 +25,11 @@ this source and should follow Mclone's original product direction.
 
 ## Current Role
 
+The Java 1.17.1 Overworld is a local-development generator. Distributed builds
+exclude it from selection and reject requests for that profile. The
+[code and asset provenance record](topics/code-and-asset-provenance.md)
+tracks the legacy implementation and historical distribution evidence.
+
 Minecraft Java 1.17.1 seed parity is no longer a native worldgen or product
 target. The Java-shaped `overworld` profile and its fixtures remain available
 as legacy development/reference material, while `mclone-overworld-v1` is the

@@ -68,6 +68,7 @@ you do not need Minecraft, its reference files, or extracted assets.
 - [Architecture](docs/native-engine-architecture.md) and [platforms](docs/platforms.md)
 - [Terrain profiles](docs/topics/world-generation-profiles.md) and [LOD](docs/topics/lod.md)
 - [Asset packs and provenance](docs/topics/asset-pack-profiles.md)
+- [Code provenance and reference cleanup](docs/topics/code-and-asset-provenance.md)
 - [Contributing and bug reports](CONTRIBUTING.md)
 
 Project licensing is **TBD**. Third-party dependencies and audio retain their

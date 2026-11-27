@@ -481,7 +481,7 @@ fn grass_shader_source(variant: GrassPipelineVariant) -> String {
         }
     };
     let template = crate::seasonal_appearance::inject_seasonal_appearance_wgsl(&template);
-    let template = crate::fog::inject_fog_wgsl(&template);
+    let template = crate::light_texture::lit_shader_source(&template);
     mclone_render_color::inject_target_color_transfer_wgsl(&template)
         .expect("grass WGSL has one target-color transfer marker")
 }
@@ -1624,6 +1624,14 @@ mod tests {
             GrassPipelineVariant::ClippedPlacedMultiview,
         ] {
             let source = grass_shader_source(variant);
+            let module = naga::front::wgsl::parse_str(&source)
+                .unwrap_or_else(|error| panic!("{}", error.emit_to_string(&source)));
+            naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::MULTIVIEW,
+            )
+            .validate(&module)
+            .expect("grass WGSL validates");
             assert!(source.contains("@group(2) @binding(0)"));
             assert!(source.contains("@group(3) @binding(0)"));
             assert!(source.contains("@group(3) @binding(1)"));

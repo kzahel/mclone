@@ -1,0 +1,74 @@
+# Code and Asset Provenance
+
+Topic: `code-and-asset-provenance`
+
+Status: active. The November 2026 review pinned public `main` at
+`f9efb9be7`, sampled the three September nightlies and the live web deployment,
+and compared specific sources and assets with the pinned Java 1.17.1 reference.
+The table records evidence and priorities for current work. It does not change
+the historical release records.
+
+## Project decision
+
+Preserve the public Git history and make changes on top of it. Keep building
+Mclone as an original voxel game. Keep the legacy Vanilla 1.17 Overworld
+available for local reference work and disable it in distributed applications.
+The public source repository still holds the Rust implementation. Moving it
+behind a separate generator provider is an option after its shared dependencies
+are understood.
+
+## Evidence and priorities
+
+| Priority | Where the evidence was found | Action |
+| --- | --- | --- |
+| 1 · Current source | Five instrumented Java classes under `oracle/java/net/minecraft/` matched their decompiled counterparts almost in full. They entered in `4f4fafcb`, `abc0d482`, `29abbd22`, and `d368b54b`, and appeared in GitHub's source archive for `nightly-20260914-13`. The sampled game packages did not contain them. | Removed the five shadows and the recorder that depended on them. Keep the recorded fixture outputs and the ordinary oracle harnesses that call the local game JAR. |
+| 2 · Historical asset distribution | The [September release investigation](../tactical/335-public-development-release.md#investigation-baseline) records an HTTP 200 and a 7,196-entry manifest for the old public extraction ZIP. The local comparison ZIP contains byte-identical Mojang assets. The reviewed URL, sidecar, and sampled extracted texture returned HTTP 404 in November. The sampled current packages and served packs had no exact Minecraft media matches. | Retain the release record and first-party asset checks. Confirm any retained CDN or R2 copies before changing those hosts. Historical source also includes fourteen shader descriptors equal to Minecraft's as parsed JSON and ten retired screenshots. Review the screenshots for visible assets. |
+| 3 · Legacy generator in player builds | `mclone-worldgen` retains the early Java-shaped noise, biome graph, carvers, and ore rules. Source and sampled artifacts exposed the legacy profile through the game and Terrain Lab. | Disable profile selection, world startup, generation jobs, and Terrain Lab compilation in distributed builds. Preserve storage labels and tags so old saves can be identified and opened from a development build. |
+| 4 · Lighting on the default path | `mclone-render/src/light_texture.rs` and its WGSL counterparts used the Java-shaped light transfer introduced in `343fde28`. | Replaced the transfer with [Mclone's shared lightmap](lighting.md#current-baseline) for single-view and multiview. The fixed day/night curve and distant terrain tint use the new response. Review earlier fog, sky, and authoritative propagation work separately. |
+| 5 · Shared worldgen and older generator families | Mclone Overworld has its own terrain fields. V1 decoration still uses shared feature placement, biome definitions, and Java-shaped random seeding. Alpha and Beta have their own historical reference work, outside the 1.17.1 review sample. | Trace the borrowed portions used by original profiles. Start with original decoration placement and seed domains. Review Alpha and Beta separately. |
+| 6 · Art and other borrowed inputs | The release has authored and provisional packs, a Kenney ledger, and a bitmap font embedded in Rust. The audit did not fully verify the provisional crop art, diffusion input chain, font authorship, or the provenance of Android shell code adapted from Playbox. | Record or replace unresolved assets and document the origin of reused shell code. Keep dependency notices current. |
+
+A generator provider should use the existing generation descriptor,
+prerequisite plan, and batch result contracts in
+[`mclone-server`](../../native/crates/mclone-server/src/world_generation_profile.rs).
+The server owns scheduling, publication, and persistence. Trace spawn, biome,
+and LOD queries alongside exact generation when separating the legacy
+provider. Use an internal provider first to test that boundary before choosing
+an external plugin interface.
+
+## Distribution boundary
+
+The nightly package workflow, the web bundle/deploy script, and release APK
+scripts set `MCLONE_PUBLIC_DISTRIBUTION=1` before compiling. Rust embeds that
+selection in the build, including browser workers. The public Terrain Lab
+bundle removes the old profile from its selector and recovers to the original
+default for old query strings. The shared runtime rejects explicit legacy
+requests and preserves existing saved profile identities.
+
+For local reference work, use a development build without
+`MCLONE_PUBLIC_DISTRIBUTION`. The gate controls availability of the Java
+1.17.1 profile. Shared algorithms and the two earlier historical profiles
+remain in scope for the provenance work above. Already published artifacts
+retain the behavior of their original revisions.
+
+## Verification
+
+The reference oracle rebuilt without shadow classes and generated a PRNG
+sample. Both distribution and development modes passed the profile admission
+test. The distribution build passed the catalog creation and saved-profile
+checks. The desktop client with XR and dedicated server compiled. The desktop
+client rejected the explicit legacy profile and rendered the original world
+in an offscreen smoke. The flat Android and Quest release APKs built and both
+contained the shared rejection path in their ARM64 libraries.
+
+The local public web bundle passed the asset inventory check. In a separate
+test Chromium build, Terrain Lab recovered from `?profile=overworld` to
+Mclone Overworld and rendered its terrain. Direct construction of both
+legacy WASM compilers returned the distribution error.
+
+The lightmap replacement passed the renderer and terrain-view suites, including
+validation of single-view and multiview shader variants. Native captures covered
+daylight, midnight, the distant terrain transition, and torch light with and
+without skylight. The browser game passed its WebGPU smoke from a local public
+bundle. Android and Quest release APKs built. Stereo GPU fixtures ran per eye
+on macOS, where the adapter does not expose hardware multiview.

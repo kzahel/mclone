@@ -32,6 +32,8 @@ series implements the same concern, normally reuse the document slug in its
 
 ## Current Topics
 
+- [Code and asset provenance](code-and-asset-provenance.md) records the
+  November 2026 review, the public build boundary, and replacement priorities.
 - [`lod.md`](lod.md): canonical LOD terminology and routing — unqualified LOD
   means the current shared procedural-horizon geometry-clipmap in
   `mclone-terrain-view`; World Explorer is a host, and the deleted

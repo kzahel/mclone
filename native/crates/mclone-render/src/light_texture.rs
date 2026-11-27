@@ -1,51 +1,61 @@
-//! Java `LightTexture` color math for packed block/sky light.
-//!
-//! This ports the stable part of
-//! `reference/minecraft-1.17.1/src/net/minecraft/client/renderer/LightTexture.java`
-//! for the native textured chunk shader. Dynamic effects such as torch
-//! flicker, night vision, conduit power, boss-world darkening, and user gamma
-//! are intentionally left as follow-up render options.
+//! Presentation palette for the engine's packed block and sky light levels.
 
-const TAU: f32 = std::f32::consts::PI * 2.0;
+use std::f32::consts::TAU;
+use std::fmt::Write as _;
+
+use glam::Vec3;
+
+const AMBIENT: Vec3 = Vec3::new(0.045, 0.05, 0.06);
+const NIGHT_SKY: Vec3 = Vec3::new(0.08, 0.115, 0.18);
+const WARM_EMITTER: Vec3 = Vec3::new(1.0, 0.77, 0.48);
 
 pub const FULL_BLOCK: u32 = 240;
 pub const FULL_SKY: u32 = 15_728_640;
 pub const FULL_BRIGHT: u32 = 15_728_880;
 
-/// Overworld `DimensionType.fillBrightnessRamp(ambientLight=0)`.
-pub fn dimension_brightness(light: u8) -> f32 {
-    let light = light.min(15) as f32 / 15.0;
-    light / (4.0 - 3.0 * light)
-}
-
-/// `ClientLevel.getSkyDarken(partialTicks)` without rain or thunder.
-///
-/// The native sky code uses the same celestial phase convention as Java:
-/// `0.0` is noon and `0.5` is midnight.
+/// Daylight for fixed sky profiles. Phase 0 is noon and 0.5 is midnight.
 pub fn sky_darken(time_of_day: f32) -> f32 {
-    let mut darken = 1.0 - ((time_of_day * TAU).cos() * 2.0 + 0.2);
-    darken = darken.clamp(0.0, 1.0);
-    (1.0 - darken) * 0.8 + 0.2
+    let sun_height = (time_of_day * TAU).cos();
+    let daylight = ((sun_height + 0.12) / 0.72).clamp(0.0, 1.0);
+    0.2 + 0.8 * daylight * daylight * (3.0 - 2.0 * daylight)
 }
 
-/// RGB multiplier from Java's default overworld lightmap.
+/// RGB multiplier for lit surfaces. The distant terrain supplies full sky light.
+/// Keep the response in sync with the shared WGSL.
 pub fn lightmap_color(block_light: u8, sky_light: u8, sky_darken: f32) -> [f32; 3] {
-    let sky_darken = sky_darken.clamp(0.0, 1.0);
-    let sky = dimension_brightness(sky_light) * (sky_darken * 0.95 + 0.05);
-    let block = dimension_brightness(block_light) * 1.5;
-    let mut color = [
-        block,
-        block * ((block * 0.6 + 0.4) * 0.6 + 0.4),
-        block * (block * block * 0.6 + 0.4),
-    ];
-    let sky_tint = lerp_vec3([sky_darken, sky_darken, 1.0], [1.0, 1.0, 1.0], 0.35);
-    color[0] += sky_tint[0] * sky;
-    color[1] += sky_tint[1] * sky;
-    color[2] += sky_tint[2] * sky;
-    color = lerp_vec3(color, [0.75, 0.75, 0.75], 0.04);
-    color = clamp_vec3(color, 0.0, 1.0);
-    color = lerp_vec3(color, [0.75, 0.75, 0.75], 0.04);
-    clamp_vec3(color, 0.0, 1.0)
+    let daylight = sky_darken.clamp(0.0, 1.0);
+    let sky = NIGHT_SKY.lerp(Vec3::ONE, daylight * daylight) * light_strength(sky_light);
+    let block = light_strength(block_light);
+    let emitter = WARM_EMITTER.lerp(Vec3::ONE, block * block) * block;
+
+    // Each source fills a fraction of the brightness left by the others.
+    (Vec3::ONE - (Vec3::ONE - AMBIENT) * (Vec3::ONE - sky) * (Vec3::ONE - emitter)).to_array()
+}
+
+fn light_strength(level: u8) -> f32 {
+    let level = f32::from(level.min(15)) / 15.0;
+    level * level
+}
+
+pub(crate) fn lit_shader_source(template: &str) -> String {
+    const MARKER: &str = "// MCLONE_LIGHTMAP_FUNCTION";
+    assert_eq!(
+        template.matches(MARKER).count(),
+        1,
+        "lightmap-aware WGSL must contain exactly one lightmap marker"
+    );
+    let mut lightmap = String::new();
+    for (name, color) in [
+        ("LIGHTMAP_AMBIENT", AMBIENT),
+        ("LIGHTMAP_NIGHT_SKY", NIGHT_SKY),
+        ("LIGHTMAP_WARM_EMITTER", WARM_EMITTER),
+    ] {
+        let [r, g, b] = color.to_array();
+        writeln!(lightmap, "const {name} = vec3<f32>({r:?}, {g:?}, {b:?});")
+            .expect("writing WGSL into a String");
+    }
+    lightmap.push_str(include_str!("shaders/lightmap.wgsl"));
+    crate::fog::inject_fog_wgsl(template).replace(MARKER, &lightmap)
 }
 
 pub fn packed_lightmap_color(packed_light: u32, sky_darken: f32) -> [f32; 3] {
@@ -64,22 +74,6 @@ pub const fn packed_sky_light(packed_light: u32) -> u8 {
     ((packed_light >> 20) & 15) as u8
 }
 
-fn lerp_vec3(left: [f32; 3], right: [f32; 3], delta: f32) -> [f32; 3] {
-    [
-        left[0] + (right[0] - left[0]) * delta,
-        left[1] + (right[1] - left[1]) * delta,
-        left[2] + (right[2] - left[2]) * delta,
-    ]
-}
-
-fn clamp_vec3(value: [f32; 3], min: f32, max: f32) -> [f32; 3] {
-    [
-        value[0].clamp(min, max),
-        value[1].clamp(min, max),
-        value[2].clamp(min, max),
-    ]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,7 +86,7 @@ mod tests {
     }
 
     #[test]
-    fn packed_light_helpers_match_java_layout() {
+    fn packed_light_helpers_use_the_mesh_layout() {
         assert_eq!(FULL_BLOCK, 15 << 4);
         assert_eq!(FULL_SKY, 15 << 20);
         assert_eq!(FULL_BRIGHT, FULL_BLOCK | FULL_SKY);
@@ -101,43 +95,44 @@ mod tests {
     }
 
     #[test]
-    fn brightness_ramp_matches_overworld_dimension_type() {
-        assert_close(dimension_brightness(0), 0.0);
-        assert_close(dimension_brightness(15), 1.0);
-        assert_close(
-            dimension_brightness(7),
-            (7.0 / 15.0) / (4.0 - 3.0 * (7.0 / 15.0)),
-        );
-    }
-
-    #[test]
-    fn sky_darken_matches_clear_day_night_curve() {
+    fn daylight_runs_from_noon_to_night_through_twilight() {
         assert_close(sky_darken(0.0), 1.0);
         assert_close(sky_darken(0.5), 0.2);
+        assert!((0.2..1.0).contains(&sky_darken(0.25)));
+        assert_close(sky_darken(0.25), sky_darken(0.75));
     }
 
     #[test]
-    fn lightmap_keeps_full_bright_near_white() {
-        let color = packed_lightmap_color(FULL_BRIGHT, 1.0);
-
-        assert!(color.iter().all(|component| *component > 0.98));
-        assert!(color.iter().all(|component| *component <= 1.0));
+    fn full_bright_and_full_daylight_are_neutral_white() {
+        assert_eq!(packed_lightmap_color(FULL_BRIGHT, 1.0), [1.0; 3]);
+        assert_eq!(packed_lightmap_color(FULL_BRIGHT, 0.2), [1.0; 3]);
+        assert_eq!(lightmap_color(0, 15, 1.0), [1.0; 3]);
     }
 
     #[test]
-    fn block_only_light_is_warmer_than_sky_light() {
+    fn moderate_block_light_is_warm() {
         let color = lightmap_color(8, 0, 1.0);
-
-        assert!(color[0] >= color[1]);
-        assert!(color[1] > color[2]);
+        assert!(color[0] > color[1] && color[1] > color[2]);
     }
 
     #[test]
-    fn dark_lightmap_preserves_java_gray_lift() {
+    fn unlit_surfaces_keep_a_small_ambient_floor() {
         let color = lightmap_color(0, 0, 1.0);
 
-        for component in color {
-            assert_close(component, 0.0588);
+        for (component, ambient) in color.into_iter().zip(AMBIENT.to_array()) {
+            assert_close(component, ambient);
+        }
+    }
+
+    #[test]
+    fn night_sky_is_cool_and_combined_light_is_bounded() {
+        let sky = lightmap_color(0, 15, 0.2);
+        let emitter = lightmap_color(8, 0, 0.2);
+        let mixed = lightmap_color(8, 15, 0.2);
+        assert!(sky[0] < sky[1] && sky[1] < sky[2]);
+        for channel in 0..3 {
+            assert!(mixed[channel] > sky[channel].max(emitter[channel]));
+            assert!(mixed[channel] < 1.0);
         }
     }
 }

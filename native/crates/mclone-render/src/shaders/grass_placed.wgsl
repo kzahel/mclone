@@ -61,31 +61,7 @@ fn hash_unit(value: u32) -> f32 {
     return f32(mix_hash(value) & 0x00ffffffu) / 16777215.0;
 }
 
-fn dimension_brightness(light_level: f32) -> f32 {
-    let normalized = clamp(light_level, 0.0, 15.0) / 15.0;
-    return normalized / (4.0 - 3.0 * normalized);
-}
-
-fn lerp_vec3(left: vec3<f32>, right: vec3<f32>, delta: f32) -> vec3<f32> {
-    return left + (right - left) * delta;
-}
-
-fn lightmap_color(block_light_level: f32, sky_light_level: f32) -> vec3<f32> {
-    let sky_darken = clamp(uniforms.render_options.y, 0.0, 1.0);
-    let sky = dimension_brightness(sky_light_level) * (sky_darken * 0.95 + 0.05);
-    let block = dimension_brightness(block_light_level) * 1.5;
-    var color = vec3<f32>(
-        block,
-        block * ((block * 0.6 + 0.4) * 0.6 + 0.4),
-        block * (block * block * 0.6 + 0.4),
-    );
-    let sky_tint = lerp_vec3(vec3<f32>(sky_darken, sky_darken, 1.0), vec3<f32>(1.0), 0.35);
-    color += sky_tint * sky;
-    color = lerp_vec3(color, vec3<f32>(0.75), 0.04);
-    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-    color = lerp_vec3(color, vec3<f32>(0.75), 0.04);
-    return clamp(color, vec3<f32>(0.0), vec3<f32>(1.0));
-}
+// MCLONE_LIGHTMAP_FUNCTION
 
 // __MCLONE_TARGET_COLOR_TRANSFER_WGSL__
 
@@ -244,7 +220,7 @@ fn vs_main(input: GrassPatchInput, @builtin(vertex_index) vertex_index: u32) -> 
     output.composition_position = composition_position;
     let block_light = f32((input.packed_light >> 4u) & 15u);
     let sky_light = f32((input.packed_light >> 20u) & 15u);
-    let light = lightmap_color(block_light, sky_light);
+    let light = lightmap_color(block_light, sky_light, uniforms.render_options.y);
     output.light = select(light, vec3<f32>(1.0), uniforms.render_options.x > 0.5);
     return output;
 }
@@ -259,7 +235,7 @@ fn apply_fog(color: vec3<f32>, composition_position: vec3<f32>) -> vec3<f32> {
         uniforms.fog_color,
         uniforms.fog_distances,
     );
-    return lerp_vec3(color, uniforms.fog_color.rgb, fog_factor);
+    return mix(color, uniforms.fog_color.rgb, fog_factor);
 }
 
 @fragment

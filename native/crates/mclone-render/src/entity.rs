@@ -1311,7 +1311,8 @@ impl ActorRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_actor_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                crate::fog::inject_fog_wgsl(include_str!("shaders/entity_actor.wgsl")).into(),
+                crate::light_texture::lit_shader_source(include_str!("shaders/entity_actor.wgsl"))
+                    .into(),
             ),
         });
         let bind_group_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1421,8 +1422,10 @@ impl ActorMultiviewRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_actor_multiview_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                crate::fog::inject_fog_wgsl(include_str!("shaders/entity_actor_multiview.wgsl"))
-                    .into(),
+                crate::light_texture::lit_shader_source(include_str!(
+                    "shaders/entity_actor_multiview.wgsl"
+                ))
+                .into(),
             ),
         });
         let uniform_bind_group_layout =
@@ -1475,8 +1478,10 @@ impl ActorPlacedRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_actor_placed_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                crate::fog::inject_fog_wgsl(include_str!("shaders/entity_actor_placed.wgsl"))
-                    .into(),
+                crate::light_texture::lit_shader_source(include_str!(
+                    "shaders/entity_actor_placed.wgsl"
+                ))
+                .into(),
             ),
         });
         let uniform_bind_group_layout =
@@ -1546,7 +1551,7 @@ impl ActorPlacedMultiviewRenderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("mclone_actor_placed_multiview_shader"),
             source: wgpu::ShaderSource::Wgsl(
-                crate::fog::inject_fog_wgsl(include_str!(
+                crate::light_texture::lit_shader_source(include_str!(
                     "shaders/entity_actor_placed_multiview.wgsl"
                 ))
                 .into(),
@@ -4240,7 +4245,7 @@ mod tests {
                 naga::valid::Capabilities::MULTIVIEW,
             ),
         ] {
-            let source = crate::fog::inject_fog_wgsl(source);
+            let source = crate::light_texture::lit_shader_source(source);
             let module = naga::front::wgsl::parse_str(&source).expect("actor WGSL parses");
             naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities)
                 .validate(&module)
