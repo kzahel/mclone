@@ -617,11 +617,10 @@ event, and no ambient soundtrack pretends that a flock exists.
   continuity, and overall quality while retaining species-specific facts and
   thresholds. It remains server-internal until another consumer justifies a
   public cross-crate query API.
-- Mclone decoration revision 16 creates deterministic clustered dandelion and
-  poppy pockets through its ordinary vegetation pass. The Java-1.17.1
-  reference Overworld remains unchanged. Bee spawning reads the published
-  flowers, grass, woody cover, air clearance, and slope rather than a hidden
-  bee-only noise field.
+- Mclone decoration revision 18 places deterministic dandelion and poppy
+  pockets from the V1 ground-cover seed domain. Bee spawning reads published
+  flowers, grass, woody cover, air clearance, and slope. A server test checks
+  that a generated meadow pocket meets the ordinary habitat thresholds.
 - A suitable unoccupied site creates one persistent nest and two or three
   individually persistent bees. Their retained state identifies the colony,
   flower, behavior, elapsed behavior time, and pollen load. `hover -> fly ->

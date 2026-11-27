@@ -816,13 +816,13 @@ mod tests {
                 fill_blocks: 916,
                 maximum_cut_depth: 3,
                 maximum_fill_depth: 2,
-                cleared_reserved_decorations: 2_439,
+                cleared_reserved_decorations: 2_631,
                 path_surface_blocks: 75,
                 pond_excavated_blocks: 76,
                 pond_water_blocks: 118,
                 pond_bottom_blocks: 78,
                 pond_bank_fill_blocks: 24,
-                changed_blocks: 5_053,
+                changed_blocks: 5_191,
             }
         );
 

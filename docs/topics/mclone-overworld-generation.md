@@ -212,11 +212,23 @@ domains keyed by the world seed and canonical chunk. Placement choices use
 local site coordinates, including when the cylinder evaluates a lifted copy
 of a chunk. Lily pads and reeds still require inland water or supported banks.
 River rocks use a rotated dry-bank footprint with a small crown and taper on
-slopes. The shared biome feature tables retain their existing placement path.
+slopes.
 The wetland and river fixtures match between adjacent-chunk batches and
 individual generation. The existing cylinder seam fixtures pass. Native
 captures show both regions, the browser composition capture shows the same
 wetland, and the generated-world mallard and egg reload test passes.
+
+Decoration revision 18 replaces the V1 ground-cover feature tables. The
+Mclone biome recipe selects the cover density and plant family. A separate
+seed domain places grass and fern tufts in jittered four-block cells and
+wildflowers in small pockets. Plants stay within the chunk that selects their
+sites. Soil and clear space govern placement, and tall plants require room
+for both halves. The profile owns both its placement rules and its seeds.
+The meadow and steppe fixtures agree between batched and independent chunks.
+Native captures cover meadow, conifer, and steppe ground cover. A WebGPU
+capture shows the same generated meadow pocket, which also passes the server's
+flowering-habitat check. Homestead grading keeps the same cut, fill, and water
+counts. Its receipt records the new amount of ground cover it clears.
 
 Field revision 21 is the current production terrain. Tactical 264 routes
 continuous quiet, rolling, ridge/valley, broad-basin, and mountain intent

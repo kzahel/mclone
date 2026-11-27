@@ -1,37 +1,26 @@
-use std::sync::OnceLock;
+use mclone_core::{CHUNK_WIDTH, chunk_min_block_coord};
 
-use mclone_core::chunk_min_block_coord;
-
-use crate::biome::get_layered_biome_by_id;
 use crate::block::{
     AIR, ANDESITE, CLAY, COARSE_DIRT, COBBLESTONE, DANDELION, DIRT, FERN, GRASS, GRASS_BLOCK,
-    GRAVEL, LARGE_FERN_LOWER, LILY_PAD, MOSSY_COBBLESTONE, POPPY, RawBlockId, SAND, STONE,
-    SUGAR_CANE, SWEET_BERRY_BUSH, TALL_GRASS_LOWER, is_water,
+    GRAVEL, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LILY_PAD, MOSSY_COBBLESTONE, PODZOL, POPPY,
+    RawBlockId, SAND, STONE, SUGAR_CANE, SWEET_BERRY_BUSH, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
+    is_water,
 };
-use crate::feature::{
-    ConfiguredFeature, DecorationStep, FeatureRegion, FeatureWorld, PlacedFeature,
-    RandomPatchConfiguration, RandomPatchStateProvider, WeightedBlockState,
-    apply_feature_table_to_region_with_index_offset_timed, flower_patch, grass_patch,
-};
-use crate::levelgen::profile::PLAINS_BIOME_ID;
+use crate::feature::{FeatureRegion, FeatureWorld};
 use crate::noise::SeedDomain;
-use crate::placement::{BlockPos, ConfiguredDecorator, HeightmapType};
+use crate::placement::{BlockPos, HeightmapType};
 
 use super::biomes::{
-    MCLONE_OVERWORLD_FOREST_BIOME_ID, MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-    MCLONE_OVERWORLD_SNOWY_MOUNTAINS_BIOME_ID, MCLONE_OVERWORLD_TAIGA_BIOME_ID,
-    McloneOverworldSteppeBand, mclone_overworld_biome_id_for_sample, mclone_overworld_steppe_band,
+    McloneOverworldBiomeRecipe, McloneOverworldSteppeBand, mclone_overworld_biome_recipe,
+    mclone_overworld_steppe_band,
 };
-use super::fields::{McloneOverworldSampler, McloneOverworldSamplingTopology};
+use super::fields::{
+    McloneOverworldLandformSample, McloneOverworldSampler, McloneOverworldSamplingTopology,
+};
 
-pub const MCLONE_OVERWORLD_DECORATION_REVISION: &str = "mclone-overworld-v1-decoration-17";
+pub const MCLONE_OVERWORLD_DECORATION_REVISION: &str = "mclone-overworld-v1-decoration-18";
 
-const WILDFLOWER_STATES: [WeightedBlockState; 2] = [
-    WeightedBlockState::new(DANDELION, 2),
-    WeightedBlockState::new(POPPY, 1),
-];
-
-const MCLONE_OVERWORLD_DECORATION_DOMAIN: SeedDomain = SeedDomain::new(0x6d63_6f76_6465_6331);
+const MCLONE_OVERWORLD_GROUND_COVER_DOMAIN: SeedDomain = SeedDomain::new(0x6d63_6f76_6772_6e64);
 const MCLONE_OVERWORLD_RIVER_ROCK_DOMAIN: SeedDomain = SeedDomain::new(0x6d63_6f76_726f_636b);
 const MCLONE_OVERWORLD_WETLAND_COVER_DOMAIN: SeedDomain = SeedDomain::new(0x6d63_6f76_7765_7463);
 const RIVER_ROCK_WATER_SITE_LIMIT: usize = 12;
@@ -57,7 +46,7 @@ const RIVER_ROCK_BANK_OFFSETS: [(i32, i32); 16] = [
     (-6, -3),
 ];
 
-enum ShoreChoice {
+enum DecorationChoice {
     FirstWaterSite = 1,
     LilyPad = 2,
     ReedClump = 3,
@@ -68,16 +57,26 @@ enum ShoreChoice {
     RockMaterial = 8,
     RockOrientation = 9,
     RockCrown = 10,
+    TurfX = 11,
+    TurfZ = 12,
+    TurfPresence = 13,
+    TurfKind = 14,
+    TurfNeighbor = 15,
+    FlowerPocket = 16,
+    FlowerCenterX = 17,
+    FlowerCenterZ = 18,
+    FlowerDensity = 19,
+    FlowerKind = 20,
 }
 
-impl ShoreChoice {
+impl DecorationChoice {
     fn pick(self, chunk_seed: i64, x: i32, z: i32, count: usize) -> usize {
         let hash = SeedDomain::new(self as u64).hash_coordinates(chunk_seed, x.into(), z.into());
         (hash % count as u64) as usize
     }
 }
 
-fn shore_chunk_seed(seed: i64, domain: SeedDomain, region: &FeatureRegion) -> i64 {
+fn decoration_chunk_seed(seed: i64, domain: SeedDomain, region: &FeatureRegion) -> i64 {
     // Periodic generation may evaluate a lifted copy of the canonical chunk.
     domain.hash_coordinates(
         seed,
@@ -105,32 +104,11 @@ pub(super) fn decorate_mclone_overworld_center_with_topology(
     let landform = sampler.sample_landform(min_x + 8, min_z + 8);
     place_wetland_cover(seed, region, sampler);
     place_sparse_watercourse_rock(seed, region, sampler);
-    let biome_id = mclone_overworld_biome_id_for_sample(landform);
-    let features = feature_table(
-        biome_id,
-        mclone_overworld_steppe_band(landform.terrain.climate),
-    );
-    if features.is_empty() {
-        return;
-    }
-    let preserved_tree_index = i32::from(matches!(
-        biome_id,
-        PLAINS_BIOME_ID
-            | MCLONE_OVERWORLD_FOREST_BIOME_ID
-            | MCLONE_OVERWORLD_TAIGA_BIOME_ID
-            | MCLONE_OVERWORLD_SAVANNA_BIOME_ID
-    ));
-    apply_feature_table_to_region_with_index_offset_timed(
-        MCLONE_OVERWORLD_DECORATION_DOMAIN.derive(seed),
-        get_layered_biome_by_id(biome_id),
-        features,
-        region,
-        preserved_tree_index,
-    );
+    place_ground_cover(seed, region, landform);
 }
 
 fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOverworldSampler) {
-    let chunk_seed = shore_chunk_seed(seed, MCLONE_OVERWORLD_WETLAND_COVER_DOMAIN, region);
+    let chunk_seed = decoration_chunk_seed(seed, MCLONE_OVERWORLD_WETLAND_COVER_DOMAIN, region);
     let work_min_x = chunk_min_block_coord(region.center_chunk_x());
     let work_min_z = chunk_min_block_coord(region.center_chunk_z());
     let mut water_sites = Vec::new();
@@ -162,7 +140,7 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
         return;
     }
 
-    let site_start = ShoreChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
+    let site_start = DecorationChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
     let mut lily_pads = 0;
     let mut reed_clumps = 0;
     for site_offset in 0..water_sites.len().min(WETLAND_COVER_WATER_SITE_LIMIT) {
@@ -171,7 +149,7 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
         let site_x = water_x - work_min_x;
         let site_z = water_z - work_min_z;
         if lily_pads < WETLAND_COVER_MAX_LILY_PADS
-            && ShoreChoice::LilyPad.pick(chunk_seed, site_x, site_z, 3) == 0
+            && DecorationChoice::LilyPad.pick(chunk_seed, site_x, site_z, 3) == 0
         {
             let lily_pos = BlockPos::new(water_x, water_surface_y, water_z);
             if region.block_at_world(lily_pos) == Some(AIR)
@@ -181,12 +159,16 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
             }
         }
         if reed_clumps >= WETLAND_COVER_MAX_REED_CLUMPS
-            || ShoreChoice::ReedClump.pick(chunk_seed, site_x, site_z, 2) != 0
+            || DecorationChoice::ReedClump.pick(chunk_seed, site_x, site_z, 2) != 0
         {
             continue;
         }
-        let offset_start =
-            ShoreChoice::FirstReedBank.pick(chunk_seed, site_x, site_z, WETLAND_REED_OFFSETS.len());
+        let offset_start = DecorationChoice::FirstReedBank.pick(
+            chunk_seed,
+            site_x,
+            site_z,
+            WETLAND_REED_OFFSETS.len(),
+        );
         for offset in 0..WETLAND_REED_OFFSETS.len() {
             let (dx, dz) =
                 WETLAND_REED_OFFSETS[(offset_start + offset) % WETLAND_REED_OFFSETS.len()];
@@ -215,7 +197,7 @@ fn place_wetland_cover(seed: i64, region: &mut FeatureRegion, sampler: McloneOve
             {
                 continue;
             }
-            if ShoreChoice::TallReed.pick(chunk_seed, x - work_min_x, z - work_min_z, 2) == 0 {
+            if DecorationChoice::TallReed.pick(chunk_seed, x - work_min_x, z - work_min_z, 2) == 0 {
                 let upper = BlockPos::new(reed_pos.x, reed_pos.y + 1, reed_pos.z);
                 if region.block_at_world(upper) == Some(AIR) {
                     region.set_block_world(upper, SUGAR_CANE);
@@ -263,8 +245,8 @@ fn place_sparse_watercourse_rock(
     region: &mut FeatureRegion,
     sampler: McloneOverworldSampler,
 ) {
-    let chunk_seed = shore_chunk_seed(seed, MCLONE_OVERWORLD_RIVER_ROCK_DOMAIN, region);
-    if ShoreChoice::RockPresent.pick(chunk_seed, 0, 0, 2) != 0 {
+    let chunk_seed = decoration_chunk_seed(seed, MCLONE_OVERWORLD_RIVER_ROCK_DOMAIN, region);
+    if DecorationChoice::RockPresent.pick(chunk_seed, 0, 0, 2) != 0 {
         return;
     }
     let work_min_x = chunk_min_block_coord(region.center_chunk_x());
@@ -293,11 +275,11 @@ fn place_sparse_watercourse_rock(
     if water_sites.is_empty() {
         return;
     }
-    let water_start = ShoreChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
+    let water_start = DecorationChoice::FirstWaterSite.pick(chunk_seed, 0, 0, water_sites.len());
     for water_offset in 0..water_sites.len().min(RIVER_ROCK_WATER_SITE_LIMIT) {
         let (water_x, water_surface_y, water_z) =
             water_sites[(water_start + water_offset) % water_sites.len()];
-        let offset_start = ShoreChoice::FirstRockBank.pick(
+        let offset_start = DecorationChoice::FirstRockBank.pick(
             chunk_seed,
             water_x - work_min_x,
             water_z - work_min_z,
@@ -320,7 +302,7 @@ fn place_sparse_watercourse_rock(
             }
             let site_x = x - work_min_x;
             let site_z = z - work_min_z;
-            let material = ShoreChoice::RockMaterial.pick(chunk_seed, site_x, site_z, 8);
+            let material = DecorationChoice::RockMaterial.pick(chunk_seed, site_x, site_z, 8);
             let state = if terrain.climate.moisture >= 0.18 && material < 4 {
                 MOSSY_COBBLESTONE
             } else if material % 4 == 0 {
@@ -332,8 +314,8 @@ fn place_sparse_watercourse_rock(
                 region,
                 BlockPos::new(x, ground_y, z),
                 state,
-                ShoreChoice::RockOrientation.pick(chunk_seed, site_x, site_z, 4),
-                ShoreChoice::RockCrown.pick(chunk_seed, site_x, site_z, 2) == 0,
+                DecorationChoice::RockOrientation.pick(chunk_seed, site_x, site_z, 4),
+                DecorationChoice::RockCrown.pick(chunk_seed, site_x, site_z, 2) == 0,
             ) {
                 return;
             }
@@ -393,296 +375,123 @@ fn place_watercourse_rock(
     true
 }
 
-fn feature_table(
-    biome_id: i32,
-    steppe_band: McloneOverworldSteppeBand,
-) -> &'static [PlacedFeature] {
-    match biome_id {
-        PLAINS_BIOME_ID => open_lowland_features(),
-        MCLONE_OVERWORLD_FOREST_BIOME_ID => wooded_upland_features(),
-        MCLONE_OVERWORLD_TAIGA_BIOME_ID => cool_wet_conifer_features(),
-        MCLONE_OVERWORLD_SAVANNA_BIOME_ID => match steppe_band {
-            McloneOverworldSteppeBand::Core => warm_dry_steppe_core_features(),
-            McloneOverworldSteppeBand::Shoulder => warm_dry_steppe_shoulder_features(),
-            McloneOverworldSteppeBand::Outside => &[],
-        },
-        MCLONE_OVERWORLD_SNOWY_MOUNTAINS_BIOME_ID => &[],
-        _ => &[],
+fn place_ground_cover(
+    seed: i64,
+    region: &mut FeatureRegion,
+    landform: McloneOverworldLandformSample,
+) {
+    use McloneOverworldBiomeRecipe::*;
+    use McloneOverworldSteppeBand::*;
+
+    const CELL_WIDTH: i32 = 4;
+    let biome = mclone_overworld_biome_recipe(landform);
+    let steppe = mclone_overworld_steppe_band(landform.terrain.climate);
+    let (turf_density, flower_interval) = match (biome, steppe) {
+        (TemperateMeadow, _) => (14, Some(5)),
+        (TemperateWoodland, _) => (9, Some(8)),
+        (CoolWetConifer, _) => (12, None),
+        (WarmDrySteppe, Core) => (15, Some(13)),
+        (WarmDrySteppe, Shoulder) => (14, Some(9)),
+        _ => return,
+    };
+    let chunk_seed = decoration_chunk_seed(seed, MCLONE_OVERWORLD_GROUND_COVER_DOMAIN, region);
+    let min_x = chunk_min_block_coord(region.center_chunk_x());
+    let min_z = chunk_min_block_coord(region.center_chunk_z());
+    if let Some(interval) = flower_interval
+        && DecorationChoice::FlowerPocket.pick(chunk_seed, 0, 0, interval) == 0
+    {
+        place_flower_pocket(region, chunk_seed, min_x, min_z);
+    }
+
+    for cell_z in (0..CHUNK_WIDTH).step_by(CELL_WIDTH as usize) {
+        for cell_x in (0..CHUNK_WIDTH).step_by(CELL_WIDTH as usize) {
+            if DecorationChoice::TurfPresence.pick(chunk_seed, cell_x, cell_z, 16) >= turf_density {
+                continue;
+            }
+            let x = DecorationChoice::TurfX.pick(chunk_seed, cell_x, cell_z, CELL_WIDTH as usize)
+                as i32;
+            let z = DecorationChoice::TurfZ.pick(chunk_seed, cell_x, cell_z, CELL_WIDTH as usize)
+                as i32;
+            let kind = DecorationChoice::TurfKind.pick(chunk_seed, cell_x, cell_z, 32);
+            let plant = match (biome, steppe, kind) {
+                (CoolWetConifer, _, 0..=1) => LARGE_FERN_LOWER,
+                (CoolWetConifer, _, 2) => SWEET_BERRY_BUSH,
+                (CoolWetConifer, _, 3..=24) => FERN,
+                (WarmDrySteppe, Core, 0..=6) | (WarmDrySteppe, Shoulder, 0..=2) => TALL_GRASS_LOWER,
+                _ => GRASS,
+            };
+            let world_x = min_x + cell_x + x;
+            let world_z = min_z + cell_z + z;
+            place_ground_plant(region, world_x, world_z, plant);
+
+            if matches!(plant, GRASS | FERN) {
+                // Scatter a companion within the same cell so cover can form small tufts.
+                let neighbor = DecorationChoice::TurfNeighbor.pick(chunk_seed, cell_x, cell_z, 5);
+                let dx = if x + 1 == CELL_WIDTH { -1 } else { 1 };
+                let dz = if z + 1 == CELL_WIDTH { -1 } else { 1 };
+                match neighbor {
+                    0 => place_ground_plant(region, world_x + dx, world_z, plant),
+                    1 => place_ground_plant(region, world_x, world_z + dz, plant),
+                    _ => {}
+                }
+            }
+        }
     }
 }
 
-fn open_lowland_features() -> &'static [PlacedFeature] {
-    static FEATURES: OnceLock<Vec<PlacedFeature>> = OnceLock::new();
-    FEATURES
-        .get_or_init(|| {
-            vec![
-                grass_patch(GRASS, 4),
-                occasional_flower_patch(DANDELION, 3),
-                occasional_flower_patch(POPPY, 5),
-                coherent_wildflower_patch(7),
-            ]
-        })
-        .as_slice()
-}
-
-fn wooded_upland_features() -> &'static [PlacedFeature] {
-    static FEATURES: OnceLock<Vec<PlacedFeature>> = OnceLock::new();
-    FEATURES
-        .get_or_init(|| {
-            vec![
-                grass_patch(GRASS, 2),
-                occasional_flower_patch(DANDELION, 4),
-                occasional_flower_patch(POPPY, 6),
-                coherent_wildflower_patch(9),
-            ]
-        })
-        .as_slice()
-}
-
-fn cool_wet_conifer_features() -> &'static [PlacedFeature] {
-    static FEATURES: OnceLock<Vec<PlacedFeature>> = OnceLock::new();
-    FEATURES
-        .get_or_init(|| {
-            vec![
-                grass_patch(FERN, 3),
-                grass_patch(GRASS, 1),
-                rare_large_fern_patch(),
-                rare_berry_patch(),
-            ]
-        })
-        .as_slice()
-}
-
-fn warm_dry_steppe_core_features() -> &'static [PlacedFeature] {
-    static FEATURES: OnceLock<Vec<PlacedFeature>> = OnceLock::new();
-    FEATURES
-        .get_or_init(|| {
-            vec![
-                tall_grass_patch(2),
-                grass_patch(GRASS, 5),
-                occasional_flower_patch(DANDELION, 5),
-                occasional_flower_patch(POPPY, 8),
-            ]
-        })
-        .as_slice()
-}
-
-fn warm_dry_steppe_shoulder_features() -> &'static [PlacedFeature] {
-    static FEATURES: OnceLock<Vec<PlacedFeature>> = OnceLock::new();
-    FEATURES
-        .get_or_init(|| {
-            vec![
-                tall_grass_patch(1),
-                grass_patch(GRASS, 5),
-                occasional_flower_patch(DANDELION, 6),
-                occasional_flower_patch(POPPY, 9),
-            ]
-        })
-        .as_slice()
-}
-
-fn tall_grass_patch(count: i32) -> PlacedFeature {
-    PlacedFeature::new(
-        DecorationStep::VegetalDecoration,
-        ConfiguredFeature::random_patch(RandomPatchConfiguration {
-            state: TALL_GRASS_LOWER,
-            weighted_states: &[],
-            state_provider: RandomPatchStateProvider::Simple,
-            tries: 48,
-            xspread: 7,
-            yspread: 3,
-            zspread: 7,
-            project: false,
-            can_replace: false,
-            double_plant: true,
-            column_height: None,
-            need_water: false,
-            place_on: &[GRASS_BLOCK, DIRT],
-        }),
-        vec![
-            ConfiguredDecorator::count(count),
-            ConfiguredDecorator::square(),
-            ConfiguredDecorator::heightmap(HeightmapType::MotionBlocking),
-            ConfiguredDecorator::spread_32_above(),
-        ],
-    )
-}
-
-fn rare_large_fern_patch() -> PlacedFeature {
-    PlacedFeature::new(
-        DecorationStep::VegetalDecoration,
-        ConfiguredFeature::random_patch(RandomPatchConfiguration {
-            state: LARGE_FERN_LOWER,
-            weighted_states: &[],
-            state_provider: RandomPatchStateProvider::Simple,
-            tries: 32,
-            xspread: 7,
-            yspread: 3,
-            zspread: 7,
-            project: false,
-            can_replace: false,
-            double_plant: true,
-            column_height: None,
-            need_water: false,
-            place_on: &[GRASS_BLOCK, DIRT],
-        }),
-        vec![
-            ConfiguredDecorator::chance(3),
-            ConfiguredDecorator::square(),
-            ConfiguredDecorator::heightmap(HeightmapType::MotionBlocking),
-            ConfiguredDecorator::spread_32_above(),
-        ],
-    )
-}
-
-fn rare_berry_patch() -> PlacedFeature {
-    PlacedFeature::new(
-        DecorationStep::VegetalDecoration,
-        ConfiguredFeature::random_patch(RandomPatchConfiguration {
-            state: SWEET_BERRY_BUSH,
-            weighted_states: &[],
-            state_provider: RandomPatchStateProvider::Simple,
-            tries: 64,
-            xspread: 7,
-            yspread: 3,
-            zspread: 7,
-            project: false,
-            can_replace: false,
-            double_plant: false,
-            column_height: None,
-            need_water: false,
-            place_on: &[GRASS_BLOCK],
-        }),
-        vec![
-            ConfiguredDecorator::square(),
-            ConfiguredDecorator::heightmap_spread_double(HeightmapType::MotionBlocking),
-        ],
-    )
-}
-
-fn occasional_flower_patch(block_id: RawBlockId, rarity: i32) -> PlacedFeature {
-    let mut patch = flower_patch(block_id, 1);
-    patch
-        .decorators
-        .insert(0, ConfiguredDecorator::chance(rarity));
-    patch
-}
-
-fn coherent_wildflower_patch(rarity: i32) -> PlacedFeature {
-    let mut patch = PlacedFeature::new(
-        DecorationStep::VegetalDecoration,
-        ConfiguredFeature::random_patch(RandomPatchConfiguration {
-            state: DANDELION,
-            weighted_states: &WILDFLOWER_STATES,
-            state_provider: RandomPatchStateProvider::Weighted,
-            tries: 42,
-            xspread: 4,
-            yspread: 2,
-            zspread: 4,
-            project: true,
-            can_replace: false,
-            double_plant: false,
-            column_height: None,
-            need_water: false,
-            place_on: &[GRASS_BLOCK],
-        }),
-        vec![
-            ConfiguredDecorator::square(),
-            ConfiguredDecorator::heightmap_spread_double(HeightmapType::MotionBlocking),
-        ],
-    );
-    patch
-        .decorators
-        .insert(0, ConfiguredDecorator::chance(rarity));
-    patch
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::levelgen::profile::{BEACH_BIOME_ID, OCEAN_BIOME_ID};
-
-    #[test]
-    fn mclone_tables_own_temperate_conifer_and_steppe_language() {
-        assert_eq!(
-            feature_table(PLAINS_BIOME_ID, McloneOverworldSteppeBand::Outside).len(),
-            4
-        );
-        assert_eq!(
-            feature_table(
-                MCLONE_OVERWORLD_FOREST_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            )
-            .len(),
-            4
-        );
-        assert_eq!(
-            feature_table(
-                MCLONE_OVERWORLD_TAIGA_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            )
-            .len(),
-            4
-        );
-        assert_eq!(
-            feature_table(
-                MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-                McloneOverworldSteppeBand::Core,
-            )
-            .len(),
-            4
-        );
-        assert_eq!(
-            feature_table(
-                MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-                McloneOverworldSteppeBand::Shoulder,
-            )
-            .len(),
-            4
-        );
-        assert!(
-            feature_table(
-                MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            )
-            .is_empty()
-        );
-        assert!(
-            feature_table(
-                MCLONE_OVERWORLD_SNOWY_MOUNTAINS_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            )
-            .is_empty()
-        );
-        assert!(feature_table(OCEAN_BIOME_ID, McloneOverworldSteppeBand::Outside).is_empty());
-        assert!(feature_table(BEACH_BIOME_ID, McloneOverworldSteppeBand::Outside).is_empty());
-        for features in [
-            feature_table(PLAINS_BIOME_ID, McloneOverworldSteppeBand::Outside),
-            feature_table(
-                MCLONE_OVERWORLD_FOREST_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            ),
-            feature_table(
-                MCLONE_OVERWORLD_TAIGA_BIOME_ID,
-                McloneOverworldSteppeBand::Outside,
-            ),
-            feature_table(
-                MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-                McloneOverworldSteppeBand::Core,
-            ),
-            feature_table(
-                MCLONE_OVERWORLD_SAVANNA_BIOME_ID,
-                McloneOverworldSteppeBand::Shoulder,
-            ),
-        ] {
-            assert!(features.iter().all(|feature| {
-                !matches!(
-                    &feature.feature,
-                    ConfiguredFeature::BasicTree(_)
-                        | ConfiguredFeature::Tree(_)
-                        | ConfiguredFeature::RandomSelector(_)
-                )
-            }));
+fn place_flower_pocket(region: &mut FeatureRegion, chunk_seed: i64, min_x: i32, min_z: i32) {
+    const RADIUS: i32 = 3;
+    let center_range = (CHUNK_WIDTH - 2 * RADIUS) as usize;
+    let cx = RADIUS + DecorationChoice::FlowerCenterX.pick(chunk_seed, 0, 0, center_range) as i32;
+    let cz = RADIUS + DecorationChoice::FlowerCenterZ.pick(chunk_seed, 0, 0, center_range) as i32;
+    for dz in -RADIUS..=RADIUS {
+        for dx in -RADIUS..=RADIUS {
+            let distance = dx * dx + dz * dz;
+            if distance > RADIUS * RADIUS {
+                continue;
+            }
+            let x = cx + dx;
+            let z = cz + dz;
+            let density = DecorationChoice::FlowerDensity.pick(chunk_seed, x, z, 16);
+            if density >= (14 - distance) as usize {
+                continue;
+            }
+            let flower = if DecorationChoice::FlowerKind.pick(chunk_seed, x, z, 3) == 0 {
+                POPPY
+            } else {
+                DANDELION
+            };
+            place_ground_plant(region, min_x + x, min_z + z, flower);
         }
+    }
+}
+
+fn place_ground_plant(region: &mut FeatureRegion, x: i32, z: i32, plant: RawBlockId) {
+    let Some(y) = region.height_at(HeightmapType::OceanFloorWg, x, z) else {
+        return;
+    };
+    let soil = region.block_at_world(BlockPos::new(x, y - 1, z));
+    if !matches!(soil, Some(GRASS_BLOCK | DIRT | PODZOL))
+        || (matches!(plant, DANDELION | POPPY) && soil != Some(GRASS_BLOCK))
+    {
+        return;
+    }
+    let lower = BlockPos::new(x, y, z);
+    if region.block_at_world(lower) != Some(AIR) {
+        return;
+    }
+    let upper = BlockPos::new(x, y + 1, z);
+    let upper_plant = match plant {
+        LARGE_FERN_LOWER => Some(LARGE_FERN_UPPER),
+        TALL_GRASS_LOWER => Some(TALL_GRASS_UPPER),
+        _ => None,
+    };
+    if upper_plant.is_some() && region.block_at_world(upper) != Some(AIR) {
+        return;
+    }
+    if region.set_block_world(lower, plant)
+        && let Some(upper_plant) = upper_plant
+    {
+        region.set_block_world(upper, upper_plant);
     }
 }

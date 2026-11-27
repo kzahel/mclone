@@ -926,9 +926,9 @@ mod tests {
 
         assert_eq!(
             decoration_counts,
-            [50, 446, 208, 1_443, 108, 0, 6, 13, 80, 75]
+            [50, 446, 208, 831, 108, 6, 2, 59, 84, 48]
         );
-        assert_eq!(hash, 15_118_679_441_793_040_292);
+        assert_eq!(hash, 8_206_111_522_302_818_090);
 
         let source =
             McloneVegetationSource::new(12_345, McloneOverworldSamplingTopology::Unbounded);
@@ -1148,7 +1148,7 @@ mod tests {
     }
 
     #[test]
-    fn shore_decoration_matches_independent_chunk_generation() {
+    fn decoration_matches_independent_chunk_generation() {
         for (seed, center, decoration_blocks) in [
             (12_345, ChunkPos::new(-142, -51), [LILY_PAD, SUGAR_CANE]),
             (
@@ -1156,6 +1156,8 @@ mod tests {
                 ChunkPos::new(47, 102),
                 [COBBLESTONE, MOSSY_COBBLESTONE],
             ),
+            (12_345, ChunkPos::new(-43, 5), [DANDELION, POPPY]),
+            (12_345, ChunkPos::new(-5, 0), [GRASS, TALL_GRASS_LOWER]),
         ] {
             let targets = (center.z - 1..=center.z + 1)
                 .rev()
@@ -1178,7 +1180,7 @@ mod tests {
                 let independent = independent_cache.generate_features_chunks(seed, [target]);
                 assert!(
                     combined.chunks[&target] == independent.chunks[&target],
-                    "shore decoration changed between a batch and a single target at {target:?}"
+                    "decoration changed between a batch and a single target at {target:?}"
                 );
             }
         }
@@ -1211,8 +1213,8 @@ mod tests {
             receipts,
             [
                 ([0, 0, 0, 0], 14_572_546_530_249_955_333),
-                ([0, 2, 0, 0], 3_042_644_276_474_332_076),
-                ([0, 1, 0, 0], 6_354_289_901_243_156_413),
+                ([0, 0, 0, 0], 5_496_756_189_845_501_668),
+                ([0, 0, 0, 0], 15_228_350_948_852_834_422),
             ]
         );
     }

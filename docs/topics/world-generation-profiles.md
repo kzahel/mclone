@@ -300,6 +300,10 @@ world.
   chunks. The base terrain fields, stored profile identity, and save format
   stay the same. Chunks regenerated from the seed use revision 17.
   Disposable worlds can be regenerated for consistent shore decoration.
+- **Reviewed for V1 ground cover, 2026-11-27:** decoration revision 18 changes
+  grass, flowers, ferns, and berries in generated chunks. Terrain fields,
+  planned trees, and the stored profile and save format retain their existing
+  contracts. Updated exact-chunk receipts record the intentional output change.
 - **Project release state:** `public-experimental`, no compatibility freeze
 - **Named worlds with an accepted preservation requirement:** none; public
   users may create disposable experimental worlds

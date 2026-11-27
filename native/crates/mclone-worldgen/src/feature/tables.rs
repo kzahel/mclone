@@ -2004,7 +2004,7 @@ fn spring_lava_feature() -> PlacedFeature {
     )
 }
 
-pub(crate) fn grass_patch(block_id: RawBlockId, count: i32) -> PlacedFeature {
+fn grass_patch(block_id: RawBlockId, count: i32) -> PlacedFeature {
     random_patch_feature(
         RandomPatchConfiguration {
             state: block_id,
@@ -2025,7 +2025,7 @@ pub(crate) fn grass_patch(block_id: RawBlockId, count: i32) -> PlacedFeature {
     )
 }
 
-pub(crate) fn flower_patch(block_id: RawBlockId, count: i32) -> PlacedFeature {
+fn flower_patch(block_id: RawBlockId, count: i32) -> PlacedFeature {
     random_patch_feature(RandomPatchConfiguration::new(block_id), count)
 }
 

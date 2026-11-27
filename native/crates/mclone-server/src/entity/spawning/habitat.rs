@@ -1043,6 +1043,37 @@ mod tests {
     }
 
     #[test]
+    fn generated_mclone_flower_pocket_provides_bee_habitat() {
+        use mclone_core::{ChunkPos, block_to_chunk_coord, local_block_coord};
+        use mclone_worldgen::levelgen::McloneOverworldFeatureDependencyCache;
+
+        let columns = (-44..=-42).flat_map(|x| (4..=6).map(move |z| ChunkPos::new(x, z)));
+        let generated = McloneOverworldFeatureDependencyCache::new()
+            .generate_features_chunks(12_345, columns)
+            .chunks;
+        let mut block_at = |pos: BlockPos| {
+            let chunk = generated.get(&ChunkPos::new(
+                block_to_chunk_coord(pos.x),
+                block_to_chunk_coord(pos.z),
+            ))?;
+            Some(generated_block_state_id(
+                chunk
+                    .block_at_y(local_block_coord(pos.x), pos.y, local_block_coord(pos.z))
+                    .raw(),
+            ))
+        };
+
+        assert!((-679..=-673).any(|x| {
+            (84..=90).any(|z| {
+                (63..=66).any(|y| {
+                    sample_flowering_habitat(BlockPos::new(x, y, z), &mut block_at)
+                        .is_ok_and(FloweringHabitatSample::suitable)
+                })
+            })
+        }));
+    }
+
+    #[test]
     fn rabbit_habitat_requires_browse_and_a_real_soil_bank() {
         let mut habitat = |pos: BlockPos| {
             Some(if pos.y <= 62 {
