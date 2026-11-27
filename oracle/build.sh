@@ -76,3 +76,7 @@ javac \
   -cp "${JAVAC_CLASSPATH}" \
   -d "${CLASS_DIR}" \
   "${JAVA_SOURCES[@]}"
+
+# Older oracle builds left shadow classes ahead of the game JAR on the
+# runtime classpath. The oracle no longer compiles classes in this package.
+rm -rf "${CLASS_DIR}/net/minecraft"

@@ -163,58 +163,14 @@ This diagnostic emits the vanilla `ChunkGenerator.applyBiomeDecoration(...)` ord
 
 Pass `--generate-structures true` to include the structure seed slots that vanilla consumes before configured features in the same decoration step when `StructureFeatureManager.shouldGenerateFeatures()` is true. This is a trace of feature seed/order coordination, not a block snapshot; use it when a decorated-chunk diff looks like the right features are present but placed from the wrong random stream.
 
-## Scheduler trace oracle
+## Historical scheduler trace fixtures
 
-`pnpm --silent oracle:gen scheduler-trace --seed 12345 --chunk-x 0 --chunk-z 0`
-
-This diagnostic starts a temporary deobfuscated 1.17.1 dedicated server with seed `12345`, instruments the vanilla `ChunkStatus.generate(...)` entry point through a narrow oracle-only shadow class, and stops when the target 3x3 neighborhood around `(0,0)` completes `FEATURES`.
-
-The committed fixture is:
-
-- `test/fixtures/scheduler/vanilla-scheduler-trace-seed-12345-chunk-0-0-spawn-bootstrap.json`
-- `test/fixtures/scheduler/vanilla-scheduler-features-snapshot-seed-12345-chunk-0-0.json` — generated with `--target-radius 1 --record-radius 1 --stop-status features --generate-structures false --dump-chunks true --dump-only-target-chunk true`; this is the clean apples-to-apples chunk-state oracle after the target 3x3 has reached `FEATURES`, but before runtime liquid ticks can spread fluids.
-- `test/fixtures/scheduler/vanilla-scheduler-light-snapshot-seed-12345-chunk-0-0.json` — generated with `--target-radius 1 --record-radius 1 --stop-status light --generate-structures false --dump-chunks true --dump-only-target-chunk true`; this adds status-aligned live Java light `DataLayer`s for strict light-section and byte parity without comparing against a later persisted Anvil snapshot.
-
-The fixture records dependency-ready, task-start, and task-complete events for the target 3x3. The observed `FEATURES` completion/commit order in that fixture is:
-
-```text
-(-1,-1) -> (0,-1) -> (1,-1) -> (-1,0) -> (0,0) -> (1,0) -> (-1,1) -> (0,1) -> (1,1)
-```
-
-Options:
-
-- `--stop-status full` continues the run until the target 3x3 reaches `FULL`.
-- `--stop-status light` continues the run until the target 3x3 reaches `LIGHT`.
-- `--dump-chunks true` adds palette-compressed chunk sections, optional live light payloads when the dumped chunk is light-correct, plus pending block/liquid ticks captured at the requested stop status. Use this for generation-status block and light parity; the Anvil integration fixture is a broader server-startup snapshot and can include later runtime effects.
-- `--dump-only-target-chunk true` keeps `--target-radius` as the completion gate but stores only the requested center chunk in the snapshot.
-- `--record-radius 12` records the wider dependency-window event stream instead of only the target 3x3.
-- `--view-distance <n>` writes the temporary server `view-distance` property; default is `3`.
-- `--timeout-seconds <n>` changes the server-process timeout.
-- `--probe-target-tree-blocks true` switches `FEATURES` decoration to feature-by-feature probe mode and records all target-chunk `spruce_log` / `spruce_leaves` blocks after each configured feature. This is intended for focused taiga tree diagnostics; it is too verbose for the committed scheduler-order fixture.
-- `--probe-tree-candidates true` records final selected `minecraft:tree` attempts from the decorated feature stack. Combine it with `--tree-probe-center-x`, `--tree-probe-center-z`, `--tree-probe-step-index`, and `--tree-probe-feature-index` to keep output focused. Each `tree_candidate` event includes origin, pine/spruce discriminator via foliage placer class, tree dimensions, placement result, random-count range, and rejection details such as `sapling_cannot_survive` or the first block that limited `max_free_tree_height`.
-- `--probe-ore-placements true` records final selected `minecraft:ore` branches from the decorated feature stack. Combine it with `--ore-probe-center-x`, `--ore-probe-center-z`, `--ore-probe-step-index`, and `--ore-probe-feature-index` to keep output focused. Each `ore_placement` event includes the branch origin, ore targets, vein geometry, random-count range, and target-chunk writes.
-
-The trace root includes `totalElapsedMs`, and each scheduler event includes
-`elapsedMs` from the trace recorder's JVM start. These are intended for local
-performance comparison only; committed parity fixtures should still avoid
-asserting exact timings.
-
-Example focused taiga candidate trace:
-
-```bash
-pnpm --silent oracle:gen scheduler-trace \
-  --seed 12345 --chunk-x 0 --chunk-z 1 \
-  --target-radius 1 --record-radius 1 --stop-status features \
-  --generate-structures false \
-  --probe-target-tree-blocks true \
-  --probe-tree-candidates true \
-  --tree-probe-center-x 0 \
-  --tree-probe-center-z 1 \
-  --tree-probe-step-index 8 \
-  --tree-probe-feature-index 2
-```
-
-The child JVM is pinned with `-XX:ActiveProcessorCount=2` so vanilla's background executor has one worker, and `-XX:hashCode=3` so identity-hashed scheduler collections iterate reproducibly. In sandboxed environments the temporary server may need elevated permission to bind its localhost listener.
+The scheduler and feature trace JSON under `test/fixtures/scheduler/` and
+`test/fixtures/features/` records observations from the early 1.17.1
+experiments. The old `scheduler-trace` command depended on instrumented copies
+of Minecraft classes and was retired when those classes were removed from
+tracked source. The remaining oracle commands exercise the locally prepared
+game JAR through their own harness code.
 
 ## Wrappers
 

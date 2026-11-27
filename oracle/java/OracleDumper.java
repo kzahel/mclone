@@ -1,7 +1,5 @@
 import com.google.gson.Gson;
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -10,7 +8,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.lang.reflect.Field;
@@ -224,14 +221,6 @@ public final class OracleDumper {
                parseInteger(requireOption(options, "chunk-x"), "chunk-x"),
                parseInteger(requireOption(options, "chunk-z"), "chunk-z"),
                parseBooleanOption(options, "generate-structures", false)
-            );
-            break;
-         case "scheduler-trace":
-            json = dumpSchedulerTrace(
-               seed,
-               parseInteger(requireOption(options, "chunk-x"), "chunk-x"),
-               parseInteger(requireOption(options, "chunk-z"), "chunk-z"),
-               options
             );
             break;
          case "visgraph":
@@ -1336,156 +1325,6 @@ public final class OracleDumper {
       json.put("decorationSeed", Long.toString(decorationSeed));
       json.put("entries", entries);
       return GSON.toJson(json);
-   }
-
-   private static String dumpSchedulerTrace(long seed, int chunkX, int chunkZ, Map<String, String> options) throws Exception {
-      int targetRadius = parseIntegerOption(options, "target-radius", 1);
-      int recordRadius = parseIntegerOption(options, "record-radius", targetRadius);
-      int timeoutSeconds = parseIntegerOption(options, "timeout-seconds", 180);
-      int viewDistance = parseIntegerOption(options, "view-distance", 3);
-      if (targetRadius < 0) {
-         throw new IllegalArgumentException("target-radius must be non-negative");
-      }
-      if (recordRadius < targetRadius) {
-         throw new IllegalArgumentException("record-radius must be >= target-radius");
-      }
-      if (timeoutSeconds <= 0) {
-         throw new IllegalArgumentException("timeout-seconds must be positive");
-      }
-      if (viewDistance <= 0) {
-         throw new IllegalArgumentException("view-distance must be positive");
-      }
-
-      String scenario = options.getOrDefault("scenario", "spawn_bootstrap");
-      String stopStatus = options.getOrDefault("stop-status", "features");
-      String probeBlocks = options.getOrDefault("probe-blocks", "");
-      boolean probeTargetTreeBlocks = parseBooleanOption(options, "probe-target-tree-blocks", false);
-      boolean probeTreeCandidates = parseBooleanOption(options, "probe-tree-candidates", false);
-      boolean probeOrePlacements = parseBooleanOption(options, "probe-ore-placements", false);
-      boolean dumpChunks = parseBooleanOption(options, "dump-chunks", false);
-      boolean dumpOnlyTargetChunk = parseBooleanOption(options, "dump-only-target-chunk", false);
-      boolean generateStructures = parseBooleanOption(options, "generate-structures", true);
-      Path tempDir = Files.createTempDirectory("mclone-scheduler-trace-");
-      Path output = tempDir.resolve("scheduler-trace.json");
-      Files.writeString(tempDir.resolve("eula.txt"), "eula=true\n", StandardCharsets.UTF_8);
-      Files.writeString(tempDir.resolve("server.properties"), schedulerTraceServerProperties(seed, generateStructures, viewDistance), StandardCharsets.UTF_8);
-
-      List<String> command = new ArrayList<>();
-      command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-      command.add("-XX:+UnlockExperimentalVMOptions");
-      command.add("-XX:hashCode=3");
-      command.add("-XX:ActiveProcessorCount=2");
-      command.add("-Xms256m");
-      command.add("-Xmx2g");
-      command.add("-Djava.awt.headless=true");
-      command.add("-Dmclone.schedulerTrace.enabled=true");
-      command.add("-Dmclone.schedulerTrace.haltOnComplete=true");
-      command.add("-Dmclone.schedulerTrace.seed=" + seed);
-      command.add("-Dmclone.schedulerTrace.chunkX=" + chunkX);
-      command.add("-Dmclone.schedulerTrace.chunkZ=" + chunkZ);
-      command.add("-Dmclone.schedulerTrace.radius=" + targetRadius);
-      command.add("-Dmclone.schedulerTrace.recordRadius=" + recordRadius);
-      command.add("-Dmclone.schedulerTrace.scenario=" + scenario);
-      command.add("-Dmclone.schedulerTrace.stopStatus=" + stopStatus);
-      command.add("-Dmclone.schedulerTrace.viewDistance=" + viewDistance);
-      command.add("-Dmclone.schedulerTrace.probeBlocks=" + probeBlocks);
-      command.add("-Dmclone.schedulerTrace.probeTargetTreeBlocks=" + probeTargetTreeBlocks);
-      command.add("-Dmclone.schedulerTrace.probeTreeCandidates=" + probeTreeCandidates);
-      command.add("-Dmclone.schedulerTrace.probeOrePlacements=" + probeOrePlacements);
-      command.add("-Dmclone.schedulerTrace.dumpChunks=" + dumpChunks);
-      command.add("-Dmclone.schedulerTrace.dumpOnlyTargetChunk=" + dumpOnlyTargetChunk);
-      addOptionalSystemProperty(command, options, "tree-probe-center-x", "mclone.schedulerTrace.treeProbeCenterX");
-      addOptionalSystemProperty(command, options, "tree-probe-center-z", "mclone.schedulerTrace.treeProbeCenterZ");
-      addOptionalSystemProperty(command, options, "tree-probe-step-index", "mclone.schedulerTrace.treeProbeStepIndex");
-      addOptionalSystemProperty(command, options, "tree-probe-feature-index", "mclone.schedulerTrace.treeProbeFeatureIndex");
-      addOptionalSystemProperty(command, options, "ore-probe-center-x", "mclone.schedulerTrace.oreProbeCenterX");
-      addOptionalSystemProperty(command, options, "ore-probe-center-z", "mclone.schedulerTrace.oreProbeCenterZ");
-      addOptionalSystemProperty(command, options, "ore-probe-step-index", "mclone.schedulerTrace.oreProbeStepIndex");
-      addOptionalSystemProperty(command, options, "ore-probe-feature-index", "mclone.schedulerTrace.oreProbeFeatureIndex");
-      command.add("-Dmclone.schedulerTrace.identityHashCodeMode=3");
-      command.add("-Dmclone.schedulerTrace.output=" + output);
-      command.add("-cp");
-      command.add(System.getProperty("java.class.path"));
-      command.add("net.minecraft.server.Main");
-      command.add("--nogui");
-      command.add("--universe");
-      command.add(tempDir.toString());
-      command.add("--world");
-      command.add("world");
-      command.add("--port");
-      command.add("0");
-
-      Process process = new ProcessBuilder(command).directory(tempDir.toFile()).redirectErrorStream(true).start();
-      StringBuilder log = new StringBuilder();
-      Thread logThread = new Thread(() -> {
-         try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-               appendBoundedLog(log, line);
-            }
-         } catch (IOException ignored) {
-         }
-      }, "scheduler-trace-server-log");
-      logThread.setDaemon(true);
-      logThread.start();
-
-      boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
-      if (!finished) {
-         process.destroyForcibly();
-         throw new IllegalStateException("scheduler trace server timed out after " + timeoutSeconds + "s\n" + log);
-      }
-
-      logThread.join(TimeUnit.SECONDS.toMillis(5));
-      int exitCode = process.exitValue();
-      if (!Files.exists(output)) {
-         throw new IllegalStateException("scheduler trace server exited " + exitCode + " before writing " + output + "\n" + log);
-      }
-      if (exitCode != 0) {
-         throw new IllegalStateException("scheduler trace server exited " + exitCode + "\n" + log);
-      }
-
-      return Files.readString(output, StandardCharsets.UTF_8);
-   }
-
-   private static String schedulerTraceServerProperties(long seed, boolean generateStructures, int viewDistance) {
-      return "allow-flight=true\n"
-         + "difficulty=peaceful\n"
-         + "enable-command-block=false\n"
-         + "enable-query=false\n"
-         + "enable-rcon=false\n"
-         + "force-gamemode=false\n"
-         + "gamemode=survival\n"
-         + "generate-structures=" + Boolean.toString(generateStructures) + "\n"
-         + "level-name=world\n"
-         + "level-seed=" + seed + "\n"
-         + "max-players=1\n"
-         + "max-tick-time=-1\n"
-         + "motd=mclone scheduler trace oracle\n"
-         + "online-mode=false\n"
-         + "pvp=false\n"
-         + "server-ip=127.0.0.1\n"
-         + "server-port=0\n"
-         + "spawn-protection=0\n"
-         + "sync-chunk-writes=false\n"
-         + "view-distance=" + viewDistance + "\n"
-         + "white-list=false\n";
-   }
-
-   private static void addOptionalSystemProperty(List<String> command, Map<String, String> options, String optionName, String propertyName) {
-      String value = options.get(optionName);
-      if (value != null) {
-         command.add("-D" + propertyName + "=" + value);
-      }
-   }
-
-   private static void appendBoundedLog(StringBuilder log, String line) {
-      synchronized (log) {
-         log.append(line).append('\n');
-         int maxLength = 24000;
-         if (log.length() > maxLength) {
-            log.delete(0, log.length() - maxLength);
-         }
-      }
    }
 
    private static String configuredFeatureName(ConfiguredFeature<?, ?> feature) {
@@ -2900,7 +2739,6 @@ public final class OracleDumper {
       System.err.println("  oracle-dumper carved-chunk --seed <long> --chunk-x <int> --chunk-z <int>");
       System.err.println("  oracle-dumper liquid-carved-chunk --seed <long> --chunk-x <int> --chunk-z <int>");
       System.err.println("  oracle-dumper feature-order-trace --seed <long> --chunk-x <int> --chunk-z <int> [--generate-structures <true|false>]");
-      System.err.println("  oracle-dumper scheduler-trace --seed <long> --chunk-x <int> --chunk-z <int> [--scenario spawn_bootstrap] [--target-radius <int>] [--record-radius <int>] [--stop-status features|light|full] [--view-distance <int>] [--generate-structures <true|false>] [--dump-chunks <true|false>] [--dump-only-target-chunk <true|false>] [--probe-blocks <x,y,z;...>] [--probe-target-tree-blocks <true|false>] [--probe-tree-candidates <true|false>] [--tree-probe-center-x <int>] [--tree-probe-center-z <int>] [--tree-probe-step-index <int>] [--tree-probe-feature-index <int>] [--probe-ore-placements <true|false>] [--ore-probe-center-x <int>] [--ore-probe-center-z <int>] [--ore-probe-step-index <int>] [--ore-probe-feature-index <int>]");
       System.err.println("  oracle-dumper visgraph --seed <long>");
       System.err.println("  oracle-dumper synthetic-light --seed <long>");
       System.err.println("  oracle-dumper noise --class NormalNoise --seed <long> --first-octave <int> --amplitudes <csv> --samples <path>");
