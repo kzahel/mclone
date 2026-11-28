@@ -32,7 +32,7 @@ use std::sync::mpsc;
 use mclone_worldgen::levelgen::{
     MCLONE_OVERWORLD_GROVE_DOMAIN, MCLONE_OVERWORLD_GROVE_SCALE_BLOCKS,
     MCLONE_OVERWORLD_LARGE_FIELD_SPEC, MCLONE_OVERWORLD_SEA_LEVEL, McloneOverworldLargeFieldBand,
-    McloneOverworldSampler, VanillaOverworldLodSampler,
+    McloneOverworldSampler,
 };
 use mclone_worldgen::terrain_preview::{
     TERRAIN_PREVIEW_SAMPLE_FLOATS, TerrainPreviewComparison, TerrainPreviewReferenceGrid,
@@ -688,6 +688,9 @@ pub fn terrain_preview_focus_y(seed: i64, world_x: i32, world_z: i32) -> f32 {
     )
 }
 
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::VanillaOverworldLodSampler;
+
 pub fn terrain_preview_focus_y_for_profile(
     profile: mclone_worldgen::terrain_preview::TerrainPreviewProfile,
     seed: i64,
@@ -695,6 +698,9 @@ pub fn terrain_preview_focus_y_for_profile(
     world_z: i32,
 ) -> f32 {
     match profile {
+        #[cfg(not(mclone_vanilla_reference))]
+        mclone_worldgen::terrain_preview::TerrainPreviewProfile::VanillaOverworld => {}
+        #[cfg(mclone_vanilla_reference)]
         mclone_worldgen::terrain_preview::TerrainPreviewProfile::VanillaOverworld => {
             return VanillaOverworldLodSampler::new(seed)
                 .sample(world_x, world_z)

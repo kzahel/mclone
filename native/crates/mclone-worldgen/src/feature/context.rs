@@ -1,4 +1,6 @@
-use crate::biome::{BiomeDefinition, OverworldBiomeSource};
+use crate::biome::BiomeDefinition;
+#[cfg(mclone_vanilla_reference)]
+use crate::biome::OverworldBiomeSource;
 use crate::block::{GLOW_LICHEN, RawBlockId, block_name};
 use crate::levelgen::MutableChunkBlockBuffer;
 use crate::placement::{BlockPos, HeightmapType};
@@ -136,18 +138,21 @@ impl FeatureBiomeResolver for ConstantFeatureBiomeResolver {
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 #[derive(Clone, Copy)]
 pub(crate) struct OverworldFeatureBiomeResolver<'a> {
     seed: i64,
     biome_source: &'a OverworldBiomeSource,
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl<'a> OverworldFeatureBiomeResolver<'a> {
     pub(crate) const fn new(seed: i64, biome_source: &'a OverworldBiomeSource) -> Self {
         Self { seed, biome_source }
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl FeatureBiomeResolver for OverworldFeatureBiomeResolver<'_> {
     fn biome_at(&self, block_x: i32, _block_y: i32, block_z: i32) -> BiomeDefinition {
         self.biome_source

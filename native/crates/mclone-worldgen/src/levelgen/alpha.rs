@@ -14,7 +14,7 @@ use crate::feature::{BasicTreeConfiguration, ConfiguredFeature, FeatureRegion, F
 use crate::placement::BlockPos;
 use crate::prng::SimpleRandomSource;
 
-use super::feature_batch::sorted_chunk_positions_z_major;
+use super::planning::sorted_chunk_positions_z_major;
 use super::surface_dependency_cache::{
     PreparedSurfaceDependencies, SurfaceDependencyCache, SurfaceDependencyCacheReport,
 };

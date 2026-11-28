@@ -6,12 +6,15 @@ use mclone_terrain_view::{
     TerrainViewportRenderer, TerrainViewportRequest, TerrainViewportTileId, plan_terrain_viewport,
     terrain_preview_focus_y, terrain_preview_projection,
 };
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::{
+    VanillaOverworldLodSampler, VanillaOverworldMacroSampler,
+};
 use mclone_worldgen::{
     levelgen::{
         MCLONE_OVERWORLD_DECORATION_REVISION, MCLONE_OVERWORLD_VEGETATION_REVISION,
         McloneOverworldDebugSample, McloneOverworldSampler, McloneOverworldSamplingTopology,
-        VANILLA_OVERWORLD_MACRO_LOD_REVISION, VanillaOverworldLodSampler,
-        VanillaOverworldMacroSampler, mclone_overworld_debug_sample_with_streams,
+        VANILLA_OVERWORLD_MACRO_LOD_REVISION, mclone_overworld_debug_sample_with_streams,
     },
     terrain_preview::{
         TERRAIN_PREVIEW_DEFAULT_CELLS_PER_AXIS, TERRAIN_PREVIEW_REFERENCE_SCHEMA_REVISION,
@@ -31,11 +34,13 @@ use crate::{
 
 #[wasm_bindgen(js_name = VanillaTerrainLodCompiler)]
 pub struct TerrainLabVanillaLodCompiler {
+    #[cfg(mclone_vanilla_reference)]
     sampler: VanillaOverworldLodSampler,
 }
 
 #[wasm_bindgen(js_class = VanillaTerrainLodCompiler)]
 impl TerrainLabVanillaLodCompiler {
+    #[cfg(mclone_vanilla_reference)]
     #[wasm_bindgen(constructor)]
     pub fn new(seed: String) -> Result<TerrainLabVanillaLodCompiler, JsValue> {
         mclone_worldgen::require_vanilla_overworld_reference().map_err(js_error)?;
@@ -48,6 +53,15 @@ impl TerrainLabVanillaLodCompiler {
         })
     }
 
+    #[cfg(not(mclone_vanilla_reference))]
+    #[wasm_bindgen(constructor)]
+    pub fn new(_seed: String) -> Result<TerrainLabVanillaLodCompiler, JsValue> {
+        Err(js_error(
+            mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        ))
+    }
+
+    #[cfg(mclone_vanilla_reference)]
     pub fn compile(
         &mut self,
         tile_x: i32,
@@ -86,6 +100,19 @@ impl TerrainLabVanillaLodCompiler {
             retained_density_columns: self.sampler.retained_density_columns(),
         })
     }
+
+    #[cfg(not(mclone_vanilla_reference))]
+    pub fn compile(
+        &mut self,
+        _tile_x: i32,
+        _tile_z: i32,
+        _sample_spacing: u32,
+        _surface_quality: String,
+    ) -> Result<TerrainLabVanillaLodPayload, JsValue> {
+        Err(js_error(
+            mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        ))
+    }
 }
 
 #[wasm_bindgen(js_name = VanillaTerrainLodPayload)]
@@ -121,11 +148,13 @@ impl TerrainLabVanillaLodPayload {
 
 #[wasm_bindgen(js_name = VanillaTerrainMacroCompiler)]
 pub struct TerrainLabVanillaMacroCompiler {
+    #[cfg(mclone_vanilla_reference)]
     sampler: VanillaOverworldMacroSampler,
 }
 
 #[wasm_bindgen(js_class = VanillaTerrainMacroCompiler)]
 impl TerrainLabVanillaMacroCompiler {
+    #[cfg(mclone_vanilla_reference)]
     #[wasm_bindgen(constructor)]
     pub fn new(seed: String) -> Result<TerrainLabVanillaMacroCompiler, JsValue> {
         mclone_worldgen::require_vanilla_overworld_reference().map_err(js_error)?;
@@ -138,6 +167,15 @@ impl TerrainLabVanillaMacroCompiler {
         })
     }
 
+    #[cfg(not(mclone_vanilla_reference))]
+    #[wasm_bindgen(constructor)]
+    pub fn new(_seed: String) -> Result<TerrainLabVanillaMacroCompiler, JsValue> {
+        Err(js_error(
+            mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        ))
+    }
+
+    #[cfg(mclone_vanilla_reference)]
     pub fn compile(
         &mut self,
         tile_x: i32,
@@ -175,6 +213,19 @@ impl TerrainLabVanillaMacroCompiler {
                 .saturating_sub(reused_before),
             retained_density_columns: self.sampler.retained_density_columns(),
         })
+    }
+
+    #[cfg(not(mclone_vanilla_reference))]
+    pub fn compile(
+        &mut self,
+        _tile_x: i32,
+        _tile_z: i32,
+        _sample_spacing: u32,
+        _surface_quality: String,
+    ) -> Result<TerrainLabVanillaLodPayload, JsValue> {
+        Err(js_error(
+            mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        ))
     }
 }
 

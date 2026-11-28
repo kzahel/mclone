@@ -4,16 +4,19 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use mclone_worldgen::biome::OverworldBiomeSource;
 use mclone_worldgen::block::{RawBlockId, has_fluid, is_air_like};
 use mclone_worldgen::levelgen::{
-    AlphaGenerationStage, BetaGenerationStage, GeneratedChunk, MutableChunkBlockBuffer,
-    NoiseBasedChunkGenerator, NoiseGeneratorSettings, generate_alpha_stage_chunk,
+    AlphaGenerationStage, BetaGenerationStage, GeneratedChunk, generate_alpha_stage_chunk,
     generate_beta_stage_chunk, generate_mclone_overworld_surface_chunk,
 };
 use mclone_worldgen::terrain_analysis::{
     DEFAULT_TERRAIN_ANALYSIS_LAGS, DEFAULT_TERRAIN_PLANE_RADII, TerrainCharacteristics,
     TerrainHeightRaster, analyze_terrain_height_raster,
+};
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::{
+    biome::OverworldBiomeSource,
+    levelgen::{MutableChunkBlockBuffer, NoiseBasedChunkGenerator, NoiseGeneratorSettings},
 };
 use serde::Serialize;
 
@@ -371,6 +374,11 @@ fn generate_height_raster(
                 }
             }
         }
+        #[cfg(not(mclone_vanilla_reference))]
+        Profile::Overworld => {
+            return Err(mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE.to_owned());
+        }
+        #[cfg(mclone_vanilla_reference)]
         Profile::Overworld => {
             let generator = NoiseBasedChunkGenerator::new(
                 OverworldBiomeSource::new(site.seed, false, false),
@@ -433,6 +441,7 @@ struct SampledTerrain {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(mclone_vanilla_reference)]
 fn write_buffer_heights(
     chunk: &MutableChunkBlockBuffer,
     chunk_offset_x: i32,

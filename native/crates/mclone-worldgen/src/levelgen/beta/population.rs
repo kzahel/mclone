@@ -19,7 +19,7 @@ use super::{
     BETA_ACTIVE_HEIGHT, BetaBiome, BetaClimateSource, BetaNoiseBanks, beta_generated_chunk,
     generate_beta_surface_buffer_with_core,
 };
-use crate::levelgen::feature_batch::sorted_chunk_positions_z_major;
+use crate::levelgen::planning::sorted_chunk_positions_z_major;
 use crate::levelgen::surface_dependency_cache::{
     PreparedSurfaceDependencies, SurfaceDependencyCache, SurfaceDependencyCacheReport,
 };

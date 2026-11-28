@@ -2,6 +2,7 @@
 
 pub mod biome;
 pub mod block;
+#[cfg(mclone_vanilla_reference)]
 pub mod carver;
 pub mod continental_catchment_review;
 pub mod continental_ecoregion;
@@ -35,15 +36,28 @@ pub mod terrain_analysis;
 pub mod terrain_preview;
 pub mod terrain_vegetation;
 
+/// Local 1.17 Overworld generation, spawn, and terrain preview.
+#[cfg(mclone_vanilla_reference)]
+pub mod vanilla_reference {
+    pub use crate::biome::OverworldBiomeSource;
+    pub use crate::levelgen::{
+        OverworldFeatureDependencyCache, OverworldFeatureDependencyCacheReport,
+        VanillaOverworldLodSampler, VanillaOverworldMacroSampler,
+        generate_overworld_features_chunk, generate_overworld_surface_chunk,
+    };
+}
+
 /// Release packaging sets this at compile time for every engine and worker.
-pub const VANILLA_OVERWORLD_REFERENCE_ENABLED: bool =
-    option_env!("MCLONE_PUBLIC_DISTRIBUTION").is_none();
+pub const VANILLA_OVERWORLD_REFERENCE_ENABLED: bool = cfg!(mclone_vanilla_reference);
+
+pub const VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE: &str =
+    "the Vanilla 1.17 Overworld reference is disabled in distributed builds";
 
 pub fn require_vanilla_overworld_reference() -> Result<(), String> {
     if VANILLA_OVERWORLD_REFERENCE_ENABLED {
         Ok(())
     } else {
-        Err("the Vanilla 1.17 Overworld reference is disabled in distributed builds".to_owned())
+        Err(VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE.to_owned())
     }
 }
 

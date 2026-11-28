@@ -4,6 +4,14 @@ use mclone_core::{ChunkPos, ChunkStatus};
 
 use crate::feature::{FEATURES_BLOCK_DEPENDENCY_RADIUS, FEATURES_WRITE_RADIUS_CUTOFF};
 
+pub(super) fn sorted_chunk_positions_z_major(
+    positions: impl IntoIterator<Item = ChunkPos>,
+) -> Vec<ChunkPos> {
+    let mut positions = positions.into_iter().collect::<Vec<_>>();
+    positions.sort_by_key(|pos| (pos.z, pos.x));
+    positions
+}
+
 /// A chunk/status input that must be ready before a generation plan may run.
 ///
 /// Requirements are inputs only. They do not become requested outputs merely

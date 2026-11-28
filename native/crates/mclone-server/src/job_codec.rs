@@ -16,10 +16,13 @@ use mclone_worldgen::levelgen::{
     ContinentalCandidateFeatureDependencyCacheReport, GeneratedChunk,
     McloneOverworldFeatureDependencyCache, McloneOverworldFeatureDependencyCacheReport,
     McloneOverworldSamplingTopology, McloneOverworldV3ExactGenerator, MutableChunkBlockBuffer,
-    OverworldDependencyGenerationTiming, OverworldFeatureBatchTiming,
-    OverworldFeatureDependencyCache, OverworldFeatureDependencyCacheReport, ScheduledTick,
+    OverworldDependencyGenerationTiming, OverworldFeatureBatchTiming, ScheduledTick,
     SmallIslandFeatureDependencyCache, SmallIslandFeatureDependencyCacheReport, SurfaceFillTiming,
     TopologyProbeSource, generate_flat_grass_chunk,
+};
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::{
+    OverworldFeatureDependencyCache, OverworldFeatureDependencyCacheReport,
 };
 
 use crate::level_light_bridge::LevelLightComputationTiming;
@@ -29,7 +32,7 @@ use crate::light_status::{
 };
 use crate::light_world::RetainedInitialLightState;
 use crate::lighting_seed::provisional_light_neighbor_lift;
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 use crate::lighting_seed::provisional_sky_light_includes_chunk;
 use crate::persistence::ScheduledTickRecord;
 use crate::{
@@ -122,6 +125,7 @@ pub(crate) struct GenerationCacheReport {
     pub(crate) retained_dependency_chunks: usize,
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl From<OverworldFeatureDependencyCacheReport> for GenerationCacheReport {
     fn from(report: OverworldFeatureDependencyCacheReport) -> Self {
         Self {
@@ -275,6 +279,7 @@ pub fn compute_worldgen_job_frame(bytes: &[u8]) -> Result<Vec<u8>, String> {
 
 #[derive(Debug, Default)]
 pub(crate) struct WorldGenerationExecutor {
+    #[cfg(mclone_vanilla_reference)]
     overworld_cache: OverworldFeatureDependencyCache,
     small_island_cache: SmallIslandFeatureDependencyCache,
     mclone_overworld_cache: McloneOverworldFeatureDependencyCache,
@@ -286,6 +291,7 @@ pub(crate) struct WorldGenerationExecutor {
 
 impl WorldGenerationExecutor {
     pub(crate) fn clear(&mut self) {
+        #[cfg(mclone_vanilla_reference)]
         self.overworld_cache.clear();
         self.small_island_cache.clear();
         self.mclone_overworld_cache.clear();
@@ -297,7 +303,10 @@ impl WorldGenerationExecutor {
 
     pub(crate) fn resident_positions(&self, profile: WorldGenerationProfile) -> BTreeSet<ChunkPos> {
         match profile {
+            #[cfg(mclone_vanilla_reference)]
             WorldGenerationProfile::Overworld => self.overworld_cache.resident_positions(),
+            #[cfg(not(mclone_vanilla_reference))]
+            WorldGenerationProfile::Overworld => BTreeSet::new(),
             WorldGenerationProfile::SmallIslandV1 => self.small_island_cache.resident_positions(),
             WorldGenerationProfile::McloneOverworldV1 => {
                 self.mclone_overworld_cache.resident_positions()
@@ -314,7 +323,10 @@ impl WorldGenerationExecutor {
 
     pub(crate) fn retained_chunk_count(&self, profile: WorldGenerationProfile) -> usize {
         match profile {
+            #[cfg(mclone_vanilla_reference)]
             WorldGenerationProfile::Overworld => self.overworld_cache.retained_chunk_count(),
+            #[cfg(not(mclone_vanilla_reference))]
+            WorldGenerationProfile::Overworld => 0,
             WorldGenerationProfile::SmallIslandV1 => self.small_island_cache.retained_chunk_count(),
             WorldGenerationProfile::McloneOverworldV1 => {
                 self.mclone_overworld_cache.retained_chunk_count()
@@ -370,6 +382,11 @@ impl WorldGenerationExecutor {
             .collect::<Vec<_>>();
 
         match descriptor.profile {
+            #[cfg(not(mclone_vanilla_reference))]
+            WorldGenerationProfile::Overworld => {
+                Err(mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE.to_owned())
+            }
+            #[cfg(mclone_vanilla_reference)]
             WorldGenerationProfile::Overworld => {
                 let result = self
                     .overworld_cache
@@ -1940,6 +1957,7 @@ impl<'a> FrameReader<'a> {
 mod tests {
     use super::*;
     use mclone_core::{AIR_BLOCK_STATE_ID, CHUNK_SECTION_VOLUME, ChunkRevision, ChunkStatus};
+    #[cfg(mclone_vanilla_reference)]
     use mclone_worldgen::levelgen::OverworldFeatureBatchResult;
 
     #[test]
@@ -2166,11 +2184,28 @@ mod tests {
         assert!(error.contains("not declared"), "unexpected error: {error}");
     }
 
+    #[cfg(not(mclone_vanilla_reference))]
+    #[test]
+    fn public_worldgen_worker_rejects_reference_jobs() {
+        let frame = full_worldgen_frame(
+            ChunkJobId(1),
+            WorldGenerationDescriptor::overworld(12_345),
+            &[ChunkPos::new(0, 0)],
+        )
+        .unwrap();
+        assert_eq!(
+            compute_worldgen_job_frame(&frame).unwrap_err(),
+            mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        );
+    }
+
+    #[cfg(mclone_vanilla_reference)]
     fn stateless_reference(seed: i64, targets: &[ChunkPos]) -> OverworldFeatureBatchResult {
         let mut cache = OverworldFeatureDependencyCache::new();
         cache.generate_features_chunks_with_dependencies(seed, targets.iter().copied(), Vec::new())
     }
 
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn worldgen_delta_session_matches_stateless_full_frame() {
         // 069 Stage 1: the resident-session delta path must produce byte-identical
@@ -2217,6 +2252,7 @@ mod tests {
         );
     }
 
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn worldgen_delta_session_reuses_resident_mirror_across_jobs() {
         // A second job whose dependency neighbourhood overlaps the first reuses the

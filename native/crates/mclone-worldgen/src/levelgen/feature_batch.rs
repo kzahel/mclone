@@ -5,6 +5,7 @@ use crate::carver::{apply_overworld_air_carvers, apply_overworld_liquid_carvers}
 use crate::feature::{FeatureRegion, apply_overworld_biome_decoration_to_region_timed};
 use mclone_core::{ChunkPos, ChunkStatus};
 
+use super::planning::sorted_chunk_positions_z_major;
 use super::timing::{timing_elapsed_us, timing_start};
 use super::{
     ChunkGenerationPlan, ChunkStatusRequirement, GeneratedChunk, MutableChunkBlockBuffer,
@@ -276,14 +277,6 @@ fn generated_chunk_with_biomes(
     )
     .write_biomes();
     GeneratedChunk::from_mutable_buffer_with_biomes(chunk, biomes)
-}
-
-pub(super) fn sorted_chunk_positions_z_major(
-    positions: impl IntoIterator<Item = ChunkPos>,
-) -> Vec<ChunkPos> {
-    let mut positions = positions.into_iter().collect::<Vec<_>>();
-    positions.sort_by_key(|pos| (pos.z, pos.x));
-    positions
 }
 
 fn generate_overworld_surface_buffer_with_biome_source(

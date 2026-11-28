@@ -10,7 +10,7 @@ use crate::feature::{
 use crate::noise::{SeedDomain, ValueNoise2d};
 
 use super::chunk::sample_column_biome_payload;
-use super::feature_batch::sorted_chunk_positions_z_major;
+use super::planning::sorted_chunk_positions_z_major;
 use super::surface_dependency_cache::{
     PreparedSurfaceDependencies, SurfaceDependencyCache, SurfaceDependencyCacheReport,
 };

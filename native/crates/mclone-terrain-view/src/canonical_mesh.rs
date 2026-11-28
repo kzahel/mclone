@@ -186,9 +186,9 @@ impl CanonicalMeshSession {
         seed: i64,
         stage: CanonicalTerrainStage,
         catalog: TexturedMeshCatalog,
-    ) -> Self {
-        Self {
-            compiler: CanonicalTerrainCompiler::new_with_profile(profile, seed, stage),
+    ) -> Result<Self, String> {
+        Ok(Self {
+            compiler: CanonicalTerrainCompiler::new_with_profile(profile, seed, stage)?,
             catalog,
             profile,
             seed,
@@ -200,7 +200,7 @@ impl CanonicalMeshSession {
             frontier: CanonicalMeshFrontier::default(),
             natural_tree_presentation: CanonicalNaturalTreePresentation::default(),
             vegetation_cache: None,
-        }
+        })
     }
 
     pub fn set_frontier(&mut self, frontier: CanonicalMeshFrontier) {

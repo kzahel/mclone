@@ -31,7 +31,9 @@ use mclone_protocol::{
     SetDebugHotbarSlotCommand, SetPlayerAppearanceCommand, SleepStateUpdate, StatisticKey,
     UseItemOnCommand, sequence_is_newer, validate_body_pose_sample,
 };
-use mclone_worldgen::biome::{OverworldBiomeSource, get_layered_biome_by_id};
+#[cfg(not(mclone_vanilla_reference))]
+use mclone_worldgen::biome::find_layered_biome_by_id;
+use mclone_worldgen::biome::get_layered_biome_by_id;
 use mclone_worldgen::block::{
     AIR, DANDELION, GRASS_BLOCK, POPPY, RawBlockId, block_name, farmland_moisture,
     generated_block_state_id, material_blocks_motion,
@@ -41,6 +43,8 @@ use mclone_worldgen::levelgen::{
     WildlifePopulationPlanner,
 };
 use mclone_worldgen::prng::SimpleRandomSource;
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::OverworldBiomeSource;
 use rustc_hash::FxHashMap;
 
 #[cfg(target_arch = "wasm32")]
@@ -196,6 +200,7 @@ fn session_configuration_with_pose_transport(
 pub struct DimensionRuntime {
     key: DimensionKey,
     definition: crate::DimensionDefinition,
+    #[cfg(mclone_vanilla_reference)]
     biome_source: ServerBiomeSource,
     scheduler: ChunkScheduler,
     block_ticks: BlockTickList,
@@ -244,6 +249,7 @@ impl DimensionRuntime {
             crate::wildlife_resources::SeasonalWildlifeResourceSampler::new(&definition);
         Self {
             key,
+            #[cfg(mclone_vanilla_reference)]
             biome_source: ServerBiomeSource::new(definition.seed),
             definition,
             scheduler,
@@ -518,12 +524,14 @@ impl DerefMut for RealmServer {
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 #[derive(Clone)]
 struct ServerBiomeSource {
     seed: i64,
     source: OverworldBiomeSource,
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl ServerBiomeSource {
     fn new(seed: i64) -> Self {
         Self {
@@ -542,6 +550,7 @@ impl ServerBiomeSource {
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl std::fmt::Debug for ServerBiomeSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ServerBiomeSource")
@@ -4442,9 +4451,20 @@ impl RealmServer {
             center,
             |pos| self.scheduler.block_at_world(pos),
             |x, z| {
-                self.active_dimension
-                    .biome_source
-                    .block_position_biome_definition(x, z)
+                #[cfg(mclone_vanilla_reference)]
+                {
+                    self.active_dimension
+                        .biome_source
+                        .block_position_biome_definition(x, z)
+                }
+                #[cfg(not(mclone_vanilla_reference))]
+                {
+                    // The published column owns biome facts for authored and other worlds.
+                    let biome = self.scheduler.biome_id_at_world(BlockPos::new(x, 64, z));
+                    biome
+                        .and_then(find_layered_biome_by_id)
+                        .unwrap_or_else(|| get_layered_biome_by_id(1))
+                }
             },
             move |chunk| chunk_ready(chunk),
             column_order,

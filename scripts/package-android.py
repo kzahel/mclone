@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Inspect each complete APK, then publish it with checksums and build facts."""
+import argparse
 import hashlib
 import json
 import os
@@ -13,8 +14,10 @@ import zipfile
 from third_party_notices import write_notices
 
 root = Path(__file__).resolve().parents[1]
-output = root / 'dist-release'
-output.mkdir(exist_ok=True)
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path, default=root / 'dist-release')
+output = parser.parse_args().output
+output.mkdir(parents=True, exist_ok=True)
 for project, name in [('android', 'mclone-android-arm64'), ('android-xr', 'mclone-quest-arm64')]:
     source = root / project / 'app/build/outputs/apk/release/app-release.apk'
     with tempfile.TemporaryDirectory() as temporary:

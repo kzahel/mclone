@@ -1,16 +1,23 @@
+#[cfg(mclone_vanilla_reference)]
+use super::OverworldFeatureBiomeResolver;
+#[cfg(mclone_vanilla_reference)]
+use crate::biome::OverworldBiomeSource;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
-use crate::biome::{BiomeDefinition, OverworldBiomeSource};
+use crate::biome::BiomeDefinition;
+#[cfg(mclone_vanilla_reference)]
 use crate::levelgen::MutableChunkBlockBuffer;
 use crate::placement::{BlockPos, ConfiguredDecorator, DecorationContext, HeightmapType};
 use crate::prng::{RandomSource, WorldgenRandom};
 use mclone_core::chunk_min_block_coord;
 
+#[cfg(mclone_vanilla_reference)]
+use super::tables;
 use super::{
     ConfiguredFeature, ConstantFeatureBiomeResolver, DEFAULT_FEATURE_BIOME,
     DecoratedFeatureConfiguration, DecorationStep, FeatureBiomeResolver, FeatureDecorationTiming,
-    FeatureRegion, FeatureWorld, OverworldFeatureBiomeResolver, tables,
+    FeatureRegion, FeatureWorld,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -197,6 +204,7 @@ pub(crate) struct TimedDecorationReport {
     pub timing: FeatureDecorationTiming,
 }
 
+#[cfg(mclone_vanilla_reference)]
 pub fn apply_overworld_biome_decoration(
     seed: i64,
     biome_source: &OverworldBiomeSource,
@@ -207,6 +215,7 @@ pub fn apply_overworld_biome_decoration(
     apply_overworld_biome_features_with_biomes_timed(seed, biome, &biomes, chunk, true).report
 }
 
+#[cfg(mclone_vanilla_reference)]
 pub fn apply_overworld_biome_decoration_to_region(
     seed: i64,
     biome_source: &OverworldBiomeSource,
@@ -221,6 +230,7 @@ pub fn apply_overworld_biome_decoration_to_region(
     apply_overworld_biome_features_with_biomes_timed(seed, biome, &biomes, region, true).report
 }
 
+#[cfg(mclone_vanilla_reference)]
 pub(crate) fn apply_overworld_biome_decoration_to_region_timed(
     seed: i64,
     biome_source: &OverworldBiomeSource,
@@ -235,6 +245,7 @@ pub(crate) fn apply_overworld_biome_decoration_to_region_timed(
     apply_overworld_biome_features_with_biomes_timed(seed, biome, &biomes, region, false)
 }
 
+#[cfg(mclone_vanilla_reference)]
 pub fn apply_overworld_biome_features<W: FeatureWorld>(
     seed: i64,
     biome: BiomeDefinition,
@@ -244,6 +255,7 @@ pub fn apply_overworld_biome_features<W: FeatureWorld>(
     apply_overworld_biome_features_with_biomes_timed(seed, biome, &biomes, world, true).report
 }
 
+#[cfg(mclone_vanilla_reference)]
 fn apply_overworld_biome_features_with_biomes_timed<W: FeatureWorld, B: FeatureBiomeResolver>(
     seed: i64,
     biome: BiomeDefinition,
@@ -321,6 +333,7 @@ fn apply_feature_table_with_biomes_timed<W: FeatureWorld, B: FeatureBiomeResolve
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 fn chunk_primary_biome(
     biome_source: &OverworldBiomeSource,
     chunk_x: i32,
@@ -329,7 +342,7 @@ fn chunk_primary_biome(
     biome_source.get_primary_biome_definition(chunk_x, chunk_z)
 }
 
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 pub(crate) mod test_support {
     use super::*;
 

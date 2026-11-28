@@ -136,7 +136,7 @@ impl CanonicalTerrainWorkerActor {
                     seed,
                     stage,
                     assets.terrain.catalog,
-                ));
+                )?);
                 self.active_epoch = epoch;
                 response_dispatch(RESPONSE_READY, epoch)
             }

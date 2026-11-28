@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mclone_core::{ChunkPos, ChunkStatus};
 
-use super::feature_batch::sorted_chunk_positions_z_major;
+use super::planning::sorted_chunk_positions_z_major;
 use super::{ChunkGenerationPlan, MutableChunkBlockBuffer};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

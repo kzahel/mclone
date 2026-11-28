@@ -1,3 +1,4 @@
+use crate::levelgen::VANILLA_OVERWORLD_LOD_REVISION;
 use crate::levelgen::apply_stream_plans;
 use crate::levelgen::{
     MCLONE_OVERWORLD_FIELD_REVISION, MCLONE_OVERWORLD_SEA_LEVEL,
@@ -12,9 +13,9 @@ use crate::levelgen::{
     mclone_overworld_preview_visible_material, mclone_overworld_surface_recipe,
     mclone_overworld_v3_biome_id, mclone_overworld_v3_tree_records_intersecting,
 };
+#[cfg(mclone_vanilla_reference)]
 use crate::levelgen::{
-    VANILLA_OVERWORLD_LOD_REVISION, VanillaOverworldLodSample, VanillaOverworldLodSampler,
-    VanillaOverworldMacroSampler,
+    VanillaOverworldLodSample, VanillaOverworldLodSampler, VanillaOverworldMacroSampler,
 };
 use crate::{
     continental_ecoregion::{ContinentalEcoregionDescriptor, ContinentalEcoregionTopology},
@@ -566,9 +567,14 @@ impl TerrainPreviewReferenceGrid {
             TerrainPreviewProfile::ContinentalEcoregionCandidate
             | TerrainPreviewProfile::McloneOverworldV2 => Self::compile_continental(request),
             TerrainPreviewProfile::McloneOverworldV3 => Self::compile_v3(request),
+            #[cfg(mclone_vanilla_reference)]
             TerrainPreviewProfile::VanillaOverworld => {
                 let mut sampler = VanillaOverworldLodSampler::new(request.seed);
                 Self::compile_with_vanilla_sampler(request, &mut sampler)
+            }
+            #[cfg(not(mclone_vanilla_reference))]
+            TerrainPreviewProfile::VanillaOverworld => {
+                Err(crate::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE.to_owned())
             }
         }
     }
@@ -874,6 +880,7 @@ impl TerrainPreviewReferenceGrid {
         Ok(Self { request, samples })
     }
 
+    #[cfg(mclone_vanilla_reference)]
     pub fn compile_with_vanilla_sampler(
         request: TerrainPreviewRequest,
         sampler: &mut VanillaOverworldLodSampler,
@@ -918,6 +925,7 @@ impl TerrainPreviewReferenceGrid {
         Ok(Self { request, samples })
     }
 
+    #[cfg(mclone_vanilla_reference)]
     pub fn compile_with_vanilla_macro_sampler(
         request: TerrainPreviewRequest,
         sampler: &mut VanillaOverworldMacroSampler,
@@ -1429,6 +1437,7 @@ fn preview_footprint_forest_summary(
     Ok(vegetation_planner.forest_footprint_summary(taps))
 }
 
+#[cfg(mclone_vanilla_reference)]
 fn vanilla_preview_sample(sample: VanillaOverworldLodSample) -> TerrainPreviewSample {
     TerrainPreviewSample {
         surface_y: sample.solid_surface_y as f32,
@@ -2583,18 +2592,25 @@ mod tests {
         );
     }
 
+    #[cfg(not(mclone_vanilla_reference))]
+    #[test]
+    fn distributed_preview_rejects_the_legacy_profile() {
+        let request = TerrainPreviewRequest::new(12_345, 0, 0, 1)
+            .with_profile(TerrainPreviewProfile::VanillaOverworld);
+        assert_eq!(
+            TerrainPreviewReferenceGrid::compile(request).unwrap_err(),
+            crate::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE,
+        );
+    }
+
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn vanilla_reference_grid_uses_direct_density_samples() {
         let mut request = TerrainPreviewRequest::new(12_345, -1, -1, 1)
             .with_profile(TerrainPreviewProfile::VanillaOverworld);
         request.cells_per_axis = 8;
         request.content_stage = TerrainPreviewContentStage::Surface;
-        let result = TerrainPreviewReferenceGrid::compile(request);
-        if let Err(disabled) = crate::require_vanilla_overworld_reference() {
-            assert_eq!(result.unwrap_err(), disabled);
-            return;
-        }
-        let grid = result.unwrap();
+        let grid = TerrainPreviewReferenceGrid::compile(request).unwrap();
         let validated = request.validate().unwrap();
         let mut sampler = VanillaOverworldLodSampler::new(request.seed);
 
@@ -2627,22 +2643,17 @@ mod tests {
         assert!(TerrainPreviewReferenceGrid::from_packed_f32(request, &non_finite).is_err());
     }
 
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn vanilla_grid_is_identical_across_sampler_cache_boundaries() {
         let mut request = TerrainPreviewRequest::new(-98_765, -304, 336, 4)
             .with_profile(TerrainPreviewProfile::VanillaOverworld);
         request.cells_per_axis = 8;
         request.content_stage = TerrainPreviewContentStage::Surface;
-        let cold = TerrainPreviewReferenceGrid::compile(request);
+        let cold = TerrainPreviewReferenceGrid::compile(request).unwrap();
         let mut sampler = VanillaOverworldLodSampler::new(request.seed);
-        let warm = TerrainPreviewReferenceGrid::compile_with_vanilla_sampler(request, &mut sampler);
-        if let Err(disabled) = crate::require_vanilla_overworld_reference() {
-            assert_eq!(cold.unwrap_err(), disabled);
-            assert_eq!(warm.unwrap_err(), disabled);
-            return;
-        }
-        let cold = cold.unwrap();
-        let warm = warm.unwrap();
+        let warm = TerrainPreviewReferenceGrid::compile_with_vanilla_sampler(request, &mut sampler)
+            .unwrap();
         let repeated =
             TerrainPreviewReferenceGrid::compile_with_vanilla_sampler(request, &mut sampler)
                 .unwrap();
@@ -2652,6 +2663,7 @@ mod tests {
         assert!(sampler.reused_density_columns() > 0);
     }
 
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn vanilla_macro_grid_is_deterministic_and_comparable_to_exact() {
         for (seed, center_x, center_z) in [(12_345, 0, 0), (-98_765, -304, 336)] {
@@ -2663,19 +2675,14 @@ mod tests {
             let exact = TerrainPreviewReferenceGrid::compile_with_vanilla_sampler(
                 request,
                 &mut exact_sampler,
-            );
+            )
+            .unwrap();
             let mut macro_sampler = VanillaOverworldMacroSampler::new(seed);
             let macro_grid = TerrainPreviewReferenceGrid::compile_with_vanilla_macro_sampler(
                 request,
                 &mut macro_sampler,
-            );
-            if let Err(disabled) = crate::require_vanilla_overworld_reference() {
-                assert_eq!(exact.unwrap_err(), disabled);
-                assert_eq!(macro_grid.unwrap_err(), disabled);
-                continue;
-            }
-            let exact = exact.unwrap();
-            let macro_grid = macro_grid.unwrap();
+            )
+            .unwrap();
             let repeated = TerrainPreviewReferenceGrid::compile_with_vanilla_macro_sampler(
                 request,
                 &mut macro_sampler,

@@ -4,10 +4,14 @@ use mclone_worldgen::levelgen::{
     ContinentalCandidateFeatureDependencyCache, ContinentalCandidateFeatureDependencyCacheReport,
     GeneratedChunk, McloneOverworldFeatureDependencyCache,
     McloneOverworldFeatureDependencyCacheReport, McloneOverworldV3ExactGenerator,
-    OverworldFeatureDependencyCache, OverworldFeatureDependencyCacheReport,
-    generate_mclone_overworld_surface_chunk, generate_overworld_surface_chunk,
+    generate_mclone_overworld_surface_chunk,
 };
 use mclone_worldgen::terrain_preview::TerrainPreviewProfile;
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::{
+    OverworldFeatureDependencyCache, OverworldFeatureDependencyCacheReport,
+    generate_overworld_surface_chunk,
+};
 
 pub const CANONICAL_TERRAIN_MAX_CHUNK_RADIUS: u32 = 15;
 
@@ -123,6 +127,7 @@ impl From<ContinentalCandidateFeatureDependencyCacheReport>
     }
 }
 
+#[cfg(mclone_vanilla_reference)]
 impl From<OverworldFeatureDependencyCacheReport> for CanonicalTerrainDependencyCacheReport {
     fn from(report: OverworldFeatureDependencyCacheReport) -> Self {
         Self {
@@ -147,20 +152,22 @@ enum CanonicalTerrainFeatureDependencies {
     Continental(ContinentalCandidateFeatureDependencyCache),
     Mclone(McloneOverworldFeatureDependencyCache),
     McloneV3(McloneOverworldV3ExactGenerator),
+    #[cfg(mclone_vanilla_reference)]
     Vanilla(OverworldFeatureDependencyCache),
 }
 
 impl CanonicalTerrainCompiler {
     pub fn new(seed: i64, stage: CanonicalTerrainStage) -> Self {
         Self::new_with_profile(TerrainPreviewProfile::McloneOverworldV1, seed, stage)
+            .expect("Mclone Overworld is always available")
     }
 
     pub fn new_with_profile(
         profile: TerrainPreviewProfile,
         seed: i64,
         stage: CanonicalTerrainStage,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, String> {
+        Ok(Self {
             profile,
             seed,
             stage,
@@ -170,6 +177,11 @@ impl CanonicalTerrainCompiler {
                         McloneOverworldFeatureDependencyCache::new(),
                     )
                 }
+                #[cfg(not(mclone_vanilla_reference))]
+                TerrainPreviewProfile::VanillaOverworld => {
+                    return Err(mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE.to_owned());
+                }
+                #[cfg(mclone_vanilla_reference)]
                 TerrainPreviewProfile::VanillaOverworld => {
                     CanonicalTerrainFeatureDependencies::Vanilla(
                         OverworldFeatureDependencyCache::new(),
@@ -187,7 +199,7 @@ impl CanonicalTerrainCompiler {
                     )
                 }
             },
-        }
+        })
     }
 
     pub fn profile(&self) -> TerrainPreviewProfile {
@@ -207,6 +219,7 @@ impl CanonicalTerrainCompiler {
             CanonicalTerrainFeatureDependencies::Continental(_) => 0,
             CanonicalTerrainFeatureDependencies::Mclone(cache) => cache.retained_chunk_count(),
             CanonicalTerrainFeatureDependencies::McloneV3(_) => 0,
+            #[cfg(mclone_vanilla_reference)]
             CanonicalTerrainFeatureDependencies::Vanilla(cache) => cache.retained_chunk_count(),
         }
     }
@@ -216,6 +229,7 @@ impl CanonicalTerrainCompiler {
             CanonicalTerrainFeatureDependencies::Continental(_) => {}
             CanonicalTerrainFeatureDependencies::Mclone(cache) => cache.clear(),
             CanonicalTerrainFeatureDependencies::McloneV3(_) => {}
+            #[cfg(mclone_vanilla_reference)]
             CanonicalTerrainFeatureDependencies::Vanilla(cache) => cache.clear(),
         }
     }
@@ -230,6 +244,9 @@ impl CanonicalTerrainCompiler {
                     TerrainPreviewProfile::McloneOverworldV1 => {
                         generate_mclone_overworld_surface_chunk(self.seed, chunk_x, chunk_z)
                     }
+                    #[cfg(not(mclone_vanilla_reference))]
+                    TerrainPreviewProfile::VanillaOverworld => unreachable!("compiler admission"),
+                    #[cfg(mclone_vanilla_reference)]
                     TerrainPreviewProfile::VanillaOverworld => {
                         generate_overworld_surface_chunk(self.seed, chunk_x, chunk_z)
                     }
@@ -274,6 +291,7 @@ impl CanonicalTerrainCompiler {
                         generator.generate_chunk(chunk_x, chunk_z),
                         CanonicalTerrainDependencyCacheReport::default(),
                     ),
+                    #[cfg(mclone_vanilla_reference)]
                     CanonicalTerrainFeatureDependencies::Vanilla(cache) => {
                         let mut batch = cache.generate_features_chunks(self.seed, [position]);
                         (
@@ -422,6 +440,22 @@ mod tests {
         assert_eq!(chunk.fingerprint, 42);
     }
 
+    #[cfg(not(mclone_vanilla_reference))]
+    #[test]
+    fn public_exact_compiler_rejects_legacy_profile() {
+        let error = CanonicalTerrainCompiler::new_with_profile(
+            TerrainPreviewProfile::VanillaOverworld,
+            0,
+            CanonicalTerrainStage::FinalFeatures,
+        )
+        .err();
+        assert_eq!(
+            error.as_deref(),
+            Some(mclone_worldgen::VANILLA_OVERWORLD_REFERENCE_UNAVAILABLE)
+        );
+    }
+
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn vanilla_surface_compiler_returns_production_chunk_unchanged() {
         let seed = 12_345;
@@ -429,7 +463,8 @@ mod tests {
             TerrainPreviewProfile::VanillaOverworld,
             seed,
             CanonicalTerrainStage::Surface,
-        );
+        )
+        .unwrap();
         let result = compiler.compile(5, 115);
         let direct = generate_overworld_surface_chunk(seed, 5, 115);
 
@@ -456,7 +491,8 @@ mod tests {
                     generate_continental_candidate_chunk(seed, -17, 31),
                 ),
             ] {
-                let mut compiler = CanonicalTerrainCompiler::new_with_profile(profile, seed, stage);
+                let mut compiler =
+                    CanonicalTerrainCompiler::new_with_profile(profile, seed, stage).unwrap();
                 let result = compiler.compile(-17, 31);
                 assert_eq!(result.profile, profile);
                 assert_eq!(result.blocks, direct.blocks());
@@ -485,7 +521,8 @@ mod tests {
                 TerrainPreviewProfile::McloneOverworldV3,
                 seed,
                 stage,
-            );
+            )
+            .unwrap();
             let result = compiler.compile(-3_296, 4_266);
             assert_eq!(result.profile, TerrainPreviewProfile::McloneOverworldV3);
             assert_eq!(result.blocks, direct.blocks());
@@ -496,6 +533,7 @@ mod tests {
         }
     }
 
+    #[cfg(mclone_vanilla_reference)]
     #[test]
     fn vanilla_final_compiler_returns_production_chunk_unchanged() {
         use mclone_worldgen::levelgen::generate_overworld_features_chunk;
@@ -505,7 +543,8 @@ mod tests {
             TerrainPreviewProfile::VanillaOverworld,
             seed,
             CanonicalTerrainStage::FinalFeatures,
-        );
+        )
+        .unwrap();
         let result = compiler.compile(0, 0);
         let direct = generate_overworld_features_chunk(seed, 0, 0);
 

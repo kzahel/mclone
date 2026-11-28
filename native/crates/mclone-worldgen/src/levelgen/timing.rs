@@ -1,4 +1,4 @@
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(mclone_vanilla_reference, not(target_arch = "wasm32")))]
 use std::time::Instant;
 
 use crate::feature::FeatureDecorationTiming;
@@ -104,22 +104,22 @@ impl OverworldFeatureBatchTiming {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(mclone_vanilla_reference, not(target_arch = "wasm32")))]
 pub(super) fn timing_start() -> Option<Instant> {
     Some(Instant::now())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(mclone_vanilla_reference, target_arch = "wasm32"))]
 pub(super) fn timing_start() -> Option<()> {
     None
 }
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(mclone_vanilla_reference, not(target_arch = "wasm32")))]
 pub(super) fn timing_elapsed_us(start: Option<Instant>) -> u128 {
     start.map_or(0, |start| start.elapsed().as_micros())
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(mclone_vanilla_reference, target_arch = "wasm32"))]
 pub(super) fn timing_elapsed_us(_start: Option<()>) -> u128 {
     0
 }

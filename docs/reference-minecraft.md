@@ -25,8 +25,9 @@ this source and should follow Mclone's original product direction.
 
 ## Current Role
 
-The Java 1.17.1 Overworld is a local-development generator. Distributed builds
-exclude it from selection and reject requests for that profile. The
+The Java 1.17.1 Overworld is a local-development generator. Leave
+`MCLONE_PUBLIC_DISTRIBUTION` unset to use it. Setting that variable compiles out
+the internal provider and makes the engine reject requests for its profile. The
 [code and asset provenance record](topics/code-and-asset-provenance.md)
 tracks the legacy implementation and historical distribution evidence.
 

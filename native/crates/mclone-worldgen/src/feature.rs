@@ -1,7 +1,7 @@
 use crate::placement::BlockPos;
 use crate::prng::RandomSource;
 
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 use crate::{block::RawBlockId, levelgen::MutableChunkBlockBuffer, placement::HeightmapType};
 
 mod bamboo;
@@ -41,28 +41,32 @@ pub use configured::{
 };
 pub use context::{DecorationStep, FeatureDecorationTiming, FeatureWorld};
 pub use direction::Direction;
+pub use placed::{DecorationReport, PlacedFeature};
+#[cfg(mclone_vanilla_reference)]
 pub use placed::{
-    DecorationReport, PlacedFeature, apply_overworld_biome_decoration,
-    apply_overworld_biome_decoration_to_region, apply_overworld_biome_features,
+    apply_overworld_biome_decoration, apply_overworld_biome_decoration_to_region,
+    apply_overworld_biome_features,
 };
 pub use region::{FeatureRegion, FeatureRegionMetrics};
+#[cfg(mclone_vanilla_reference)]
 pub use tables::overworld_features_for_biome;
 
+#[cfg(mclone_vanilla_reference)]
+pub(crate) use context::OverworldFeatureBiomeResolver;
 pub(crate) use context::{
     ConstantFeatureBiomeResolver, DEFAULT_FEATURE_BIOME, FeatureBiomeResolver,
-    OverworldFeatureBiomeResolver,
 };
 pub(crate) use direction::offset_pos;
 pub(crate) use heightmap::{heightmap_height, project_to_surface};
-pub(crate) use placed::{
-    apply_feature_table_to_region_timed, apply_overworld_biome_decoration_to_region_timed,
-};
+pub(crate) use placed::apply_feature_table_to_region_timed;
+#[cfg(mclone_vanilla_reference)]
+pub(crate) use placed::apply_overworld_biome_decoration_to_region_timed;
 pub(crate) use selectors::{
     place_random_boolean_selector, place_random_selector, place_simple_random_selector,
 };
 pub(crate) use tables::small_island_feature_table;
 
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 pub(crate) use placed::test_support;
 
 pub const FEATURES_WRITE_RADIUS_CUTOFF: i32 = 1;
@@ -142,5 +146,5 @@ impl ConfiguredFeature {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 mod tests;

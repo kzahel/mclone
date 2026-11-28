@@ -43,6 +43,13 @@ shutil.copy2(ROOT / "native/target" / args.profile / server, destination / serve
 with tempfile.TemporaryDirectory(prefix="mclone package smoke ") as smoke:
     subprocess.run([str((binary_root / executable).resolve()), "--help"], cwd=smoke,
                    stdout=subprocess.DEVNULL, check=True, timeout=30)
+    for binary in (binary_root / executable, destination / server):
+        result = subprocess.run(
+            [str(binary.resolve()), "--transient", "--generation-profile", "overworld"],
+            cwd=smoke, capture_output=True, text=True, errors="replace", timeout=30,
+        )
+        if result.returncode == 0 or "the Vanilla 1.17 Overworld reference is disabled" not in result.stderr:
+            raise SystemExit(f"{binary.name} failed the public reference profile rejection check")
     subprocess.run([sys.executable, str(ROOT / "scripts/smoke-server-package.py"),
                     str((destination / server).resolve())], cwd=smoke, check=True, timeout=150)
 shutil.copytree(ROOT / "generated-assets/first-party-stage/first-party-packs", resources / "assets/packs")

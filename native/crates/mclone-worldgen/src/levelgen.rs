@@ -2,17 +2,22 @@ mod alpha;
 mod beta;
 mod chunk;
 mod continental_candidate;
+#[cfg(mclone_vanilla_reference)]
 mod feature_batch;
+#[cfg(mclone_vanilla_reference)]
 mod generator;
 mod mclone_overworld;
 mod mclone_overworld_v3;
 mod planning;
 mod profile;
+#[cfg(mclone_vanilla_reference)]
 mod sampler;
+#[cfg(mclone_vanilla_reference)]
 mod settings;
 mod surface_dependency_cache;
 mod timing;
 mod topology_probe;
+#[cfg(mclone_vanilla_reference)]
 mod vanilla_overworld_lod;
 mod wildlife;
 
@@ -26,11 +31,13 @@ pub use continental_candidate::{
 pub(crate) use continental_candidate::{
     continental_candidate_stratum, quantized_continental_candidate_surface_y,
 };
+#[cfg(mclone_vanilla_reference)]
 pub use feature_batch::{
     OverworldFeatureBatchResult, OverworldFeatureDependencyCache,
     OverworldFeatureDependencyCacheReport, generate_overworld_features_chunk,
     generate_overworld_features_chunks, generate_overworld_surface_chunk,
 };
+#[cfg(mclone_vanilla_reference)]
 pub use generator::NoiseBasedChunkGenerator;
 pub(crate) use mclone_overworld::apply_stream_plans;
 pub use mclone_overworld::{
@@ -109,7 +116,9 @@ pub use profile::{
     generate_flat_grass_chunk, generate_small_island_chunk, generate_small_island_surface_chunk,
     small_island_biome_id, small_island_surface_height,
 };
+#[cfg(mclone_vanilla_reference)]
 pub use sampler::NoiseSampler;
+#[cfg(mclone_vanilla_reference)]
 pub use settings::{
     NoiseGeneratorSettings, NoiseModifier, NoiseSamplingSettings, NoiseSettings, NoiseSlideSettings,
 };
@@ -123,9 +132,9 @@ pub use topology_probe::{
     TopologyProbeWorkPlan, generate_topology_probe_chunk, generate_topology_probe_chunks,
     validate_topology_probe_topology,
 };
+#[cfg(mclone_vanilla_reference)]
 pub use vanilla_overworld_lod::{
-    VANILLA_OVERWORLD_LOD_MAX_RETAINED_DENSITY_COLUMNS, VANILLA_OVERWORLD_LOD_REVISION,
-    VANILLA_OVERWORLD_MACRO_LOD_REVISION, VANILLA_OVERWORLD_MACRO_VERTICAL_CELL_STEP,
+    VANILLA_OVERWORLD_LOD_MAX_RETAINED_DENSITY_COLUMNS, VANILLA_OVERWORLD_MACRO_VERTICAL_CELL_STEP,
     VanillaOverworldLodSample, VanillaOverworldLodSampler, VanillaOverworldMacroSampler,
 };
 pub use wildlife::{
@@ -140,7 +149,7 @@ pub use wildlife::{
     WildlifePopulationPlanner, WildlifeSpecies, WildlifeSuitability,
 };
 
-#[cfg(test)]
+#[cfg(all(test, mclone_vanilla_reference))]
 mod tests;
 pub use alpha::{
     ALPHA_ACTIVE_HEIGHT, ALPHA_BUILD_HEIGHT, ALPHA_SEA_LEVEL, AlphaFeatureBatchResult,
@@ -155,3 +164,7 @@ pub use beta::{
     beta_semantic_bytes, generate_beta_chunk, generate_beta_climate_region,
     generate_beta_stage_chunk,
 };
+
+pub const VANILLA_OVERWORLD_LOD_REVISION: &str = "vanilla-1.17.1-density-column-lod-v2";
+pub const VANILLA_OVERWORLD_MACRO_LOD_REVISION: &str =
+    "vanilla-1.17.1-sparse-density-column-lod-v2";

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use mclone_core::{CHUNK_WIDTH, ChunkPos, ChunkStatus, chunk_min_block_coord};
 
 use crate::feature::{FEATURES_BLOCK_DEPENDENCY_RADIUS, FeatureRegion};
-use crate::levelgen::feature_batch::sorted_chunk_positions_z_major;
+use crate::levelgen::planning::sorted_chunk_positions_z_major;
 use crate::levelgen::surface_dependency_cache::{
     PreparedSurfaceDependencies, SurfaceDependencyCache, SurfaceDependencyCacheReport,
 };

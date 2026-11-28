@@ -2210,7 +2210,7 @@ impl McloneSceneHost {
         } else {
             let destination = self.prepare_lobby_fallback_destination(
                 &launch.content,
-                mclone_app_runtime::scenario_content::AppPrivateWorldKey::LobbyFallback,
+                launch.content.fallback.storage_key(),
                 launch.intent.preview_bounds,
             )?;
             launch.destination = Some(destination);
@@ -6982,12 +6982,10 @@ fn native_app_private_world_dir(
     key: mclone_app_runtime::scenario_content::AppPrivateWorldKey,
 ) -> PathBuf {
     let app_root = world_root.parent().unwrap_or(world_root);
-    match key {
-        mclone_app_runtime::scenario_content::AppPrivateWorldKey::LobbyFallback => app_root
-            .join("scenarios")
-            .join(mclone_app_runtime::scenario_content::LOBBY_FALLBACK_LEGACY_PARENT_DIRECTORY)
-            .join(mclone_app_runtime::scenario_content::LOBBY_FALLBACK_DIRECTORY),
-    }
+    app_root
+        .join("scenarios")
+        .join(mclone_app_runtime::scenario_content::LOBBY_FALLBACK_LEGACY_PARENT_DIRECTORY)
+        .join(key.native_directory())
 }
 
 fn reconcile_observer_preview_entry(

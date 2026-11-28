@@ -6,7 +6,7 @@
 
 use mclone_server::{
     AuthoredWorldFixtureKind, AuthoredWorldFixtureManifest, WorldBehaviorProfile,
-    WorldGenerationProfile, initial_spawn_center_for_seed,
+    WorldGenerationProfile, initial_spawn_center_for_profile,
 };
 
 use crate::scenario::{BuiltInScenarioId, ScenarioLaunchIntent};
@@ -72,6 +72,7 @@ impl LobbyWorldSource {
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum AppPrivateWorldKey {
     LobbyFallback,
+    McloneLobbyFallback,
 }
 
 impl AppPrivateWorldKey {
@@ -80,6 +81,14 @@ impl AppPrivateWorldKey {
     pub const fn storage_id(self) -> &'static str {
         match self {
             Self::LobbyFallback => "managed.lobby-preview-v3.overworld-v3",
+            Self::McloneLobbyFallback => "managed.lobby-preview-v3.mclone-overworld-v1",
+        }
+    }
+
+    pub const fn native_directory(self) -> &'static str {
+        match self {
+            Self::LobbyFallback => LOBBY_FALLBACK_DIRECTORY,
+            Self::McloneLobbyFallback => "fallback-mclone-overworld-v1",
         }
     }
 }
@@ -92,6 +101,15 @@ pub struct LobbyFallbackContent {
     pub preview_display_anchor: [f64; 3],
     pub behavior_profile: WorldBehaviorProfile,
     pub world_generation_profile: WorldGenerationProfile,
+}
+
+impl LobbyFallbackContent {
+    pub const fn storage_key(&self) -> AppPrivateWorldKey {
+        match self.world_generation_profile {
+            WorldGenerationProfile::Overworld => AppPrivateWorldKey::LobbyFallback,
+            _ => AppPrivateWorldKey::McloneLobbyFallback,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,7 +127,9 @@ impl LobbyScenarioContent {
     }
 
     pub fn current() -> Self {
-        let center = initial_spawn_center_for_seed(LOBBY_PREVIEW_FALLBACK_SEED);
+        let world_generation_profile = WorldGenerationProfile::runtime_default();
+        let center =
+            initial_spawn_center_for_profile(LOBBY_PREVIEW_FALLBACK_SEED, world_generation_profile);
         let center_block_x = f64::from(center.x * 16 + 8);
         let center_block_z = f64::from(center.z * 16 + 8);
         Self {
@@ -121,7 +141,7 @@ impl LobbyScenarioContent {
                 preview_anchor: [center_block_x, 72.0, center_block_z],
                 preview_display_anchor: [center_block_x, 72.0, center_block_z],
                 behavior_profile: WorldBehaviorProfile::Mutable,
-                world_generation_profile: WorldGenerationProfile::Overworld,
+                world_generation_profile,
             },
         }
     }
@@ -137,6 +157,13 @@ mod tests {
         assert_eq!(recipe.scenario_id, BuiltInScenarioId::LobbyPreview);
         assert_eq!(recipe.primary.kind, AuthoredWorldFixtureKind::LobbyTableV2);
         assert_eq!(recipe.fallback.seed, LOBBY_PREVIEW_FALLBACK_SEED);
+        assert!(recipe.fallback.world_generation_profile.is_available());
+        let expected_key = if WorldGenerationProfile::Overworld.is_available() {
+            AppPrivateWorldKey::LobbyFallback
+        } else {
+            AppPrivateWorldKey::McloneLobbyFallback
+        };
+        assert_eq!(recipe.fallback.storage_key(), expected_key);
         assert_eq!(
             AppPrivateWorldKey::LobbyFallback.storage_id(),
             "managed.lobby-preview-v3.overworld-v3"

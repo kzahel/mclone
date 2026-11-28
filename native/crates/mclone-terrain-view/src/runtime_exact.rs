@@ -81,17 +81,14 @@ impl NativeCanonicalExactExecutor {
     ) -> Result<Self> {
         let (commands, command_receiver) = sync_channel(EXACT_COMMAND_CAPACITY);
         let (result_sender, results) = sync_channel(EXACT_RESULT_CAPACITY);
+        let mut session =
+            CanonicalMeshSession::new(profile, seed, CanonicalTerrainStage::FinalFeatures, catalog)
+                .map_err(anyhow::Error::msg)?;
+        session.set_frontier(CanonicalMeshFrontier::SuppressFootprintWalls);
+        session.set_natural_tree_presentation(CanonicalNaturalTreePresentation::Separated);
         let worker = thread::Builder::new()
             .name("mclone-runtime-exact".to_owned())
             .spawn(move || {
-                let mut session = CanonicalMeshSession::new(
-                    profile,
-                    seed,
-                    CanonicalTerrainStage::FinalFeatures,
-                    catalog,
-                );
-                session.set_frontier(CanonicalMeshFrontier::SuppressFootprintWalls);
-                session.set_natural_tree_presentation(CanonicalNaturalTreePresentation::Separated);
                 while let Ok(command) = command_receiver.recv() {
                     match command {
                         NativeExactCommand::Compile(request) => {

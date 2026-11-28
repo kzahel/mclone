@@ -1,5 +1,5 @@
 use mclone_core::{BlockPos, ChunkPos, HorizontalTopology, Vec3d};
-use mclone_worldgen::biome::{BiomeDefinition, OverworldBiomeSource, get_layered_biome_by_id};
+use mclone_worldgen::biome::{BiomeDefinition, get_layered_biome_by_id};
 use mclone_worldgen::block::{
     GRASS_BLOCK, PODZOL, RawBlockId, has_fluid, is_air_like, material_blocks_motion,
 };
@@ -11,6 +11,8 @@ use mclone_worldgen::levelgen::{
 };
 use mclone_worldgen::mclone_overworld_v3::{McloneOverworldV3TerrainPlan, V3TerrainWindowRequest};
 use mclone_worldgen::surface::overworld_surface_top_material;
+#[cfg(mclone_vanilla_reference)]
+use mclone_worldgen::vanilla_reference::OverworldBiomeSource;
 
 use crate::WorldGenerationProfile;
 use crate::game_mode::JAVA_OVERWORLD_MAX_BUILD_HEIGHT;
@@ -20,9 +22,16 @@ const JAVA_INITIAL_SPAWN_MAX_CHUNK_STEPS: usize = 1024;
 const JAVA_INITIAL_SPAWN_CHUNK_RADIUS: i32 = 16;
 
 pub fn initial_spawn_center_for_seed(seed: i64) -> ChunkPos {
-    OverworldBiomeSource::new(seed, false, false)
-        .find_player_spawn_friendly_chunk()
-        .unwrap_or(ChunkPos::new(0, 0))
+    #[cfg(mclone_vanilla_reference)]
+    {
+        OverworldBiomeSource::new(seed, false, false)
+            .find_player_spawn_friendly_chunk()
+            .unwrap_or(ChunkPos::new(0, 0))
+    }
+    #[cfg(not(mclone_vanilla_reference))]
+    {
+        initial_spawn_center_for_profile(seed, WorldGenerationProfile::McloneOverworldV1)
+    }
 }
 
 pub fn initial_spawn_center_for_profile(seed: i64, profile: WorldGenerationProfile) -> ChunkPos {
@@ -35,7 +44,10 @@ pub fn initial_spawn_center_for_descriptor(
     topology: HorizontalTopology,
 ) -> ChunkPos {
     match profile {
+        #[cfg(mclone_vanilla_reference)]
         WorldGenerationProfile::Overworld => initial_spawn_center_for_seed(seed),
+        #[cfg(not(mclone_vanilla_reference))]
+        WorldGenerationProfile::Overworld => ChunkPos::new(0, 0),
         WorldGenerationProfile::McloneOverworldV1 => mclone_overworld_spawn_chunk_with_topology(
             seed,
             McloneOverworldSamplingTopology::from_horizontal_topology(topology)
@@ -83,6 +95,9 @@ pub fn find_safe_surface_spawn_for_loaded_descriptor(
     block_at: impl FnMut(BlockPos) -> Option<RawBlockId>,
     chunk_ready: impl FnMut(ChunkPos) -> bool,
 ) -> Option<Vec3d> {
+    if !profile.is_available() {
+        return None;
+    }
     let column_order = if matches!(
         profile,
         WorldGenerationProfile::FlatGrassV1
@@ -134,7 +149,12 @@ pub fn find_safe_surface_spawn_for_loaded_descriptor(
             is_valid_continental_spawn_surface_block,
         );
     }
-    let biome_source = OverworldBiomeSource::new(seed, false, false);
+    #[cfg(mclone_vanilla_reference)]
+    let biome_source = matches!(
+        profile,
+        WorldGenerationProfile::Overworld | WorldGenerationProfile::AuthoredOnly { .. }
+    )
+    .then(|| OverworldBiomeSource::new(seed, false, false));
     find_safe_surface_spawn_with_column_order(
         center,
         block_at,
@@ -158,9 +178,17 @@ pub fn find_safe_surface_spawn_for_loaded_descriptor(
                 unreachable!("V3 spawn uses its exact substrate above")
             }
             WorldGenerationProfile::BetaV1 => get_layered_biome_by_id(beta_biome_id(seed, x, z)),
+            #[cfg(mclone_vanilla_reference)]
             WorldGenerationProfile::Overworld | WorldGenerationProfile::AuthoredOnly { .. } => {
-                biome_source.get_block_position_biome_definition(seed, x, z)
+                biome_source
+                    .as_ref()
+                    .expect("reference biome source is initialized for this profile")
+                    .get_block_position_biome_definition(seed, x, z)
             }
+            #[cfg(not(mclone_vanilla_reference))]
+            WorldGenerationProfile::AuthoredOnly { .. } => get_layered_biome_by_id(1),
+            #[cfg(not(mclone_vanilla_reference))]
+            WorldGenerationProfile::Overworld => unreachable!("profile admission above"),
         },
         chunk_ready,
         column_order,

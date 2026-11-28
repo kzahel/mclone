@@ -28,9 +28,8 @@ use crate::block::{
 };
 use crate::feature::{FEATURES_WRITE_RADIUS_CUTOFF, FeatureRegion, FeatureWorld};
 use crate::levelgen::ChunkGenerationPlan;
-use crate::levelgen::feature_batch::{
-    generate_overworld_liquid_carved_buffer_with_biome_source, sorted_chunk_positions_z_major,
-};
+use crate::levelgen::feature_batch::generate_overworld_liquid_carved_buffer_with_biome_source;
+use crate::levelgen::planning::sorted_chunk_positions_z_major;
 use crate::noise::{BlendedNoise, PerlinNoise, SimplexNoise};
 use crate::prng::WorldgenRandom;
 use mclone_core::{CHUNK_WIDTH, ChunkPos, chunk_block_index, chunk_min_block_coord};

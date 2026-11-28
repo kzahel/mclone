@@ -7,10 +7,7 @@ use crate::surface::{overworld_inferred_surface_top_material, overworld_surface_
 
 use super::{NoiseBasedChunkGenerator, NoiseGeneratorSettings};
 
-pub const VANILLA_OVERWORLD_LOD_REVISION: &str = "vanilla-1.17.1-density-column-lod-v2";
 pub const VANILLA_OVERWORLD_LOD_MAX_RETAINED_DENSITY_COLUMNS: usize = 4_096;
-pub const VANILLA_OVERWORLD_MACRO_LOD_REVISION: &str =
-    "vanilla-1.17.1-sparse-density-column-lod-v2";
 pub const VANILLA_OVERWORLD_MACRO_VERTICAL_CELL_STEP: i32 = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

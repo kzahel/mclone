@@ -23,27 +23,29 @@ are understood.
 | --- | --- | --- |
 | 1 · Current source | Five instrumented Java classes under `oracle/java/net/minecraft/` matched their decompiled counterparts almost in full. They entered in `4f4fafcb`, `abc0d482`, `29abbd22`, and `d368b54b`, and appeared in GitHub's source archive for `nightly-20260914-13`. The sampled game packages did not contain them. | Removed the five shadows and the recorder that depended on them. Keep the recorded fixture outputs and the ordinary oracle harnesses that call the local game JAR. |
 | 2 · Historical asset distribution | The [September release investigation](../tactical/335-public-development-release.md#investigation-baseline) records an HTTP 200 and a 7,196-entry manifest for the old public extraction ZIP. The local comparison ZIP contains byte-identical Mojang assets. The reviewed URL, sidecar, and sampled extracted texture returned HTTP 404 in November. The sampled current packages and served packs had no exact Minecraft media matches. | Retain the release record and first-party asset checks. Confirm any retained CDN or R2 copies before changing those hosts. Historical source also includes fourteen shader descriptors equal to Minecraft's as parsed JSON and ten retired screenshots. Review the screenshots for visible assets. |
-| 3 · Legacy generator in player builds | `mclone-worldgen` retains the early Java-shaped noise, biome graph, carvers, and ore rules. Source and sampled artifacts exposed the legacy profile through the game and Terrain Lab. | Disable profile selection, world startup, generation jobs, and Terrain Lab compilation in distributed builds. Preserve storage labels and tags so old saves can be identified and opened from a development build. |
+| 3 · Legacy generator in player builds | `mclone-worldgen` retains the early Java-shaped noise, biome graph, carvers, and ore rules. Source and sampled artifacts exposed the legacy profile through the game and Terrain Lab. | Compile out the internal provider in distributed builds. Preserve storage labels and tags so old saves can be identified and opened from a development build. |
 | 4 · Lighting on the default path | `mclone-render/src/light_texture.rs` and its WGSL counterparts used the Java-shaped light transfer introduced in `343fde28`. | Replaced the transfer with [Mclone's shared lightmap](lighting.md#current-baseline) for single-view and multiview. The fixed day/night curve and distant terrain tint use the new response. Review earlier fog, sky, and authoritative propagation work separately. |
 | 5 · Shared worldgen and older generator families | V1 ground cover used shared feature placement and Java-shaped random seeding. Small Island still uses the shared feature tables. Alpha and Beta have their own historical reference work, outside the 1.17.1 review sample. | [V1 shore and ground-cover decoration](mclone-overworld-generation.md) now use Mclone coordinate hashing and placement rules. Trace Small Island's use of the shared feature tables. Review Alpha and Beta separately. |
 | 6 · Art and other borrowed inputs | The release has authored and provisional packs, a Kenney ledger, and a bitmap font embedded in Rust. The audit did not fully verify the provisional crop art, diffusion input chain, font authorship, or the provenance of Android shell code adapted from Playbox. | Record or replace unresolved assets and document the origin of reused shell code. Keep dependency notices current. |
 
-A generator provider should use the existing generation descriptor,
-prerequisite plan, and batch result contracts in
-[`mclone-server`](../../native/crates/mclone-server/src/world_generation_profile.rs).
-The server owns scheduling, publication, and persistence. Trace spawn, biome,
-and LOD queries alongside exact generation when separating the legacy
-provider. Use an internal provider first to test that boundary before choosing
-an external plugin interface.
+The internal `vanilla_reference` provider exposes the legacy biome source,
+exact chunk generation, and LOD sampling. The server still owns scheduling,
+publication, and persistence through its existing [generation contracts](../../native/crates/mclone-server/src/world_generation_profile.rs).
+Block IDs, biome metadata, generation descriptors, and helpers used by other
+profiles stay in the shared engine. The lobby's Mclone fallback has a separate
+save identity so the original private fallback save can still open locally.
 
 ## Distribution boundary
 
 The nightly package workflow, the web bundle/deploy script, and release APK
-scripts set `MCLONE_PUBLIC_DISTRIBUTION=1` before compiling. Rust embeds that
-selection in the build, including browser workers. The public Terrain Lab
-bundle removes the old profile from its selector and recovers to the original
-default for old query strings. The shared runtime rejects explicit legacy
-requests and preserves existing saved profile identities.
+scripts set `MCLONE_PUBLIC_DISTRIBUTION=1` before compiling. The shared build
+script omits the reference provider's biome layer graph, noise generator,
+surface builder, carvers, feature tables, and LOD samplers from Rust builds,
+including browser workers. Desktop packaging invokes both packaged binaries
+and requires the expected rejection of a legacy profile request. The public
+Terrain Lab bundle removes the old profile from its selector and recovers to
+the original default for old query strings. The shared runtime rejects
+explicit legacy requests and preserves existing saved profile identities.
 
 For local reference work, use a development build without
 `MCLONE_PUBLIC_DISTRIBUTION`. The gate controls availability of the Java
@@ -63,7 +65,8 @@ of the local 1.17.1 extraction. It found zero exact matches and zero reference
 paths in the downloads. The published macOS executable accepted the legacy
 `overworld` profile and generated a frame.
 
-The live web build identified itself as `c9bbeffd`. Its manifest listed 622
+The live web build identified itself as `c9bbeffd`. Terrain Lab still offered
+and selected the legacy profile. Its manifest listed 622
 paths. All 299 listed media and pack downloads matched their manifest hashes,
 and all 1,193 inspected media entries returned zero exact reference matches.
 The old ZIP, manifest, checksum URL, and sampled stone texture returned HTTP

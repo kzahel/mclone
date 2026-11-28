@@ -59,7 +59,7 @@ impl WorldExplorerExactWorkerActor {
                     seed,
                     CanonicalTerrainStage::FinalFeatures,
                     assets.catalog,
-                );
+                )?;
                 session.set_frontier(CanonicalMeshFrontier::SuppressFootprintWalls);
                 session.set_natural_tree_presentation(CanonicalNaturalTreePresentation::Separated);
                 self.session = Some(session);
