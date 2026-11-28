@@ -404,20 +404,31 @@ pub(crate) fn scene_terrain_projection_far_distance(
 }
 
 impl McloneSceneHost {
+    /// Project the desired preset to Off if the display device cannot run it.
+    pub fn set_terrain_lod_device_supported(&mut self, supported: bool) {
+        self.terrain_lod_device_supported = supported;
+        if !supported {
+            self.reset_terrain_view();
+        }
+        self.sync_terrain_lod_settings_controller_state();
+    }
+
     pub const fn terrain_lod_preset_preference(&self) -> TerrainLodPreset {
         self.terrain_lod_preset_preference
     }
 
     pub fn terrain_lod_supported(&self) -> bool {
-        matches!(
-            self.active_world.scene.world_generation_profile,
-            mclone_server::WorldGenerationProfile::McloneOverworldV1
-                | mclone_server::WorldGenerationProfile::McloneOverworldV2
-                | mclone_server::WorldGenerationProfile::McloneOverworldV3
-        ) && self.active_world.runtime.as_ref().map_or_else(
-            || self.active_world.scene.startup.remote_addr.is_none(),
-            |runtime| runtime.host_mode() == SingleViewHostMode::LocalIntegrated,
-        )
+        self.terrain_lod_device_supported
+            && matches!(
+                self.active_world.scene.world_generation_profile,
+                mclone_server::WorldGenerationProfile::McloneOverworldV1
+                    | mclone_server::WorldGenerationProfile::McloneOverworldV2
+                    | mclone_server::WorldGenerationProfile::McloneOverworldV3
+            )
+            && self.active_world.runtime.as_ref().map_or_else(
+                || self.active_world.scene.startup.remote_addr.is_none(),
+                |runtime| runtime.host_mode() == SingleViewHostMode::LocalIntegrated,
+            )
     }
 
     pub(crate) fn effective_terrain_lod_preset(&self) -> TerrainLodPreset {

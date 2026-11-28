@@ -1297,6 +1297,7 @@ pub struct McloneSceneHost {
     asset_pack_preference_error: Option<String>,
     graphics_preference_storage: Option<Box<dyn ClientGraphicsPreferenceStorage>>,
     graphics_preference_error: Option<String>,
+    terrain_lod_device_supported: bool,
     terrain_lod_preset_preference: TerrainLodPreset,
     terrain_lod_applied_preset: TerrainLodPreset,
     terrain_lod_persisted_preference: Option<TerrainLodPreset>,

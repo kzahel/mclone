@@ -470,6 +470,7 @@ impl McloneSceneHost {
             asset_pack_preference_error: None,
             graphics_preference_storage: None,
             graphics_preference_error: None,
+            terrain_lod_device_supported: true,
             terrain_lod_preset_preference: game_terrain_lod_preset(
                 scene.startup.terrain_lod_preset,
             ),
@@ -691,6 +692,7 @@ impl McloneSceneHost {
             asset_pack_preference_error: None,
             graphics_preference_storage: None,
             graphics_preference_error: None,
+            terrain_lod_device_supported: true,
             terrain_lod_preset_preference: game_terrain_lod_preset(
                 scene.startup.terrain_lod_preset,
             ),
@@ -994,6 +996,7 @@ impl McloneSceneHost {
             asset_pack_preference_error: None,
             graphics_preference_storage: None,
             graphics_preference_error: None,
+            terrain_lod_device_supported: true,
             terrain_lod_preset_preference: game_terrain_lod_preset(
                 scene.startup.terrain_lod_preset,
             ),

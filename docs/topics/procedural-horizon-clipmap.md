@@ -62,6 +62,20 @@ terrain-view and scene composition path. Neither aliases V1. Remote sessions and
 generation profiles project the effective setting to Off while retaining the
 user's desired preference.
 
+On 2026-11-28, ChromeOS R150 with Intel HD 615 and UHD 620 graphics and
+Mesa 24.2.3 showed a white Play page with deployed revision `a10b5b7f`.
+The live scene initialized the horizon compute pipeline before the title
+appeared. Chrome's GPU process exited with code 139. On the HD 615,
+substituting only the horizon compute shader with a no-op restored the title
+and kept the GPU process alive while the other pipelines still initialized.
+Both devices rendered the title and a transient world with Distant Terrain
+disabled. Play checks WebGPU adapter metadata on ChromeOS and uses effective
+Off for Intel `gen-9` while retaining the requested and saved quality. The
+hardware restriction survives world changes, and the graphics menu marks the
+feature unavailable. The deployed workaround for earlier builds is
+[Play with Distant Terrain Off](https://mclone.kzahel.com/play/?terrainLodQuality=off).
+The failing implementation inside the browser or driver remains unidentified.
+
 The renderer profile is immutable for one engine lifetime because it selects
 the procedural program and vegetation bounds used by every resident resource.
 World and seed changes within that profile reset the bounded residency in

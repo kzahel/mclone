@@ -2617,6 +2617,7 @@ async fn create_scene_host(
         None,
     )
     .map_err(js_error)?;
+    host.set_terrain_lod_device_supported(capabilities.terrain_lod_device_supported());
     host.configure_terrain_vegetation_executor_factory(move || {
         mclone_terrain_view::BrowserTerrainVegetationExecutor::new(
             terrain_vegetation_transport_factory.clone().into(),
@@ -3629,6 +3630,11 @@ impl WebSceneHost {
                 &object,
                 "terrainViewAppliedLodPreset",
                 host.applied_terrain_lod_preset().startup_label(),
+            )?;
+            report_set_bool(
+                &object,
+                "terrainViewLodSupported",
+                host.terrain_lod_supported(),
             )?;
             report_set_bool(
                 &object,

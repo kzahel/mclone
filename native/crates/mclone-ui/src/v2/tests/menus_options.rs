@@ -641,7 +641,7 @@ fn graphics_options_stage_direct_distant_terrain_quality_before_apply() {
         .layout()
         .widget(UI_V2_OPTIONS_TERRAIN_APPLY)
         .expect("unavailable terrain apply row");
-    assert_eq!(unavailable_apply.label, "Unavailable in this world");
+    assert_eq!(unavailable_apply.label, "Distant Terrain unavailable");
     assert!(!unavailable_apply.enabled);
 
     let applying = GameUiRenderState {

@@ -4603,7 +4603,7 @@ fn options_category_rows(
                     state.terrain_lod_effective_preset.label()
                 )
             } else if !terrain_lod_apply_available {
-                "Unavailable in this world".to_owned()
+                "Distant Terrain unavailable".to_owned()
             } else if terrain_lod_dirty {
                 format!("Apply {}", state.terrain_lod_staged_preset.label())
             } else if state.terrain_lod_apply_failed {

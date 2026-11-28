@@ -37,20 +37,30 @@ pub(crate) struct InitialAssetPacks {
 pub struct WebHostCapabilities {
     touch_input_available: bool,
     viewport_width_css_pixels: f64,
+    terrain_lod_device_supported: bool,
 }
 
 #[wasm_bindgen]
 impl WebHostCapabilities {
     #[wasm_bindgen(constructor)]
-    pub fn new(touch_input_available: bool, viewport_width_css_pixels: f64) -> Self {
+    pub fn new(
+        touch_input_available: bool,
+        viewport_width_css_pixels: f64,
+        terrain_lod_device_supported: Option<bool>,
+    ) -> Self {
         Self {
             touch_input_available,
             viewport_width_css_pixels: viewport_width_css_pixels.max(0.0),
+            terrain_lod_device_supported: terrain_lod_device_supported.unwrap_or(true),
         }
     }
 }
 
 impl WebHostCapabilities {
+    pub(crate) fn terrain_lod_device_supported(&self) -> bool {
+        self.terrain_lod_device_supported
+    }
+
     pub(crate) fn touch_input_available(&self) -> bool {
         self.touch_input_available
     }

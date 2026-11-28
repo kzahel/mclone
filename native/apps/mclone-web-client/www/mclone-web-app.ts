@@ -199,6 +199,7 @@ class WebFrameDriver {
     const capabilities = new module.WebHostCapabilities(
       hasTouchInput(),
       this.canvas.getBoundingClientRect().width,
+      await supportsDistantTerrain(),
     );
     const startsSession = startup.startsSession;
     this.session = await module.mclone_web_create_scene_host_with_startup(
@@ -817,6 +818,33 @@ function startupOptionsFromLocation(
   return module.mclone_web_startup_options_from_query(
     globalThis.location.search,
   ) as WebStartupConfig;
+}
+
+async function supportsDistantTerrain(): Promise<boolean> {
+  if (!/\bCrOS\b/.test(navigator.userAgent)) {
+    return true;
+  }
+  const gpu = (navigator as Navigator & {
+    gpu?: {
+      requestAdapter(options: { powerPreference: "high-performance" }): Promise<{
+        info?: { vendor: string; architecture: string };
+      } | null>;
+    };
+  }).gpu;
+  try {
+    // Match the canvas adapter's power preference. wgpu 25 does not expose
+    // browser adapter metadata through its Rust API.
+    const adapter = await gpu?.requestAdapter({ powerPreference: "high-performance" });
+    const info = adapter?.info;
+    if (info?.vendor === "intel" && info.architecture === "gen-9") {
+      // The horizon compute pipeline crashes Chrome's GPU process on this stack.
+      console.info("Distant Terrain disabled on ChromeOS with Intel Gen9 graphics");
+      return false;
+    }
+  } catch {
+    // Optional adapter metadata should not disrupt normal WebGPU startup.
+  }
+  return true;
 }
 
 async function fetchBootstrapResources(
