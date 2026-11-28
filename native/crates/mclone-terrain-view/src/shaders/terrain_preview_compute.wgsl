@@ -1649,25 +1649,14 @@ fn point_forest_intent(world_x: i32, world_z: i32, sample: TerrainPreviewSample)
     );
 }
 
-fn forest_footprint_summary(world_x: i32, world_z: i32, sample_spacing: i32) -> ForestIntent {
-    let offset = sample_spacing / 4;
-    let coordinates = array<vec2<i32>, 4>(
-        vec2<i32>(world_x - offset, world_z - offset),
-        vec2<i32>(world_x + offset, world_z - offset),
-        vec2<i32>(world_x - offset, world_z + offset),
-        vec2<i32>(world_x + offset, world_z + offset),
-    );
-    var intents: array<ForestIntent, 4>;
+fn forest_footprint_summary(intents: array<ForestIntent, 4>) -> ForestIntent {
     var family_coverage = vec3<f32>(0.0);
     var coverage = 0.0;
     var density = 0.0;
     var grove = 0.0;
     var total_family_coverage = 0.0;
     for (var index = 0u; index < 4u; index += 1u) {
-        let coordinate = coordinates[index];
-        let point = evaluate_point(coordinate.x, coordinate.y);
-        let intent = point_forest_intent(coordinate.x, coordinate.y, point);
-        intents[index] = intent;
+        let intent = intents[index];
         coverage += intent.summary.x;
         density += intent.summary.y;
         grove += intent.detail.z;
@@ -1732,19 +1721,44 @@ fn compute_main(@builtin(global_invocation_id) invocation: vec3<u32>) {
     let world_x = params.origin_spacing_cells.x + logical_x * sample_spacing;
     let world_z = params.origin_spacing_cells.y + logical_z * sample_spacing;
     let height_index = invocation.y * storage_samples_per_axis + invocation.x;
-    var sample = evaluate_point(world_x, world_z);
-    normal_heights[height_index] = sample.terrain.y;
     let interior = logical_x >= 0
         && logical_z >= 0
         && logical_x < i32(drawn_samples_per_axis)
         && logical_z < i32(drawn_samples_per_axis);
+    let include_forest = interior && params.content_stage_flags.x >= 4u;
+    let include_footprint = include_forest && sample_spacing > 4;
+    // Keep one evaluate_point call site for the center and footprint corners.
+    // Duplicating the large terrain evaluator made Intel Gen9 ChromeOS fail
+    // to build this pipeline before it could present even the title screen.
+    let point_count = select(1u, 5u, include_footprint);
+    let offset = sample_spacing / 4;
+    var sample: TerrainPreviewSample;
+    var footprint: array<ForestIntent, 4>;
+    for (var point_index = 0u; point_index < point_count; point_index += 1u) {
+        let corner = max(point_index, 1u) - 1u;
+        let corner_offset = vec2<i32>(
+            select(-offset, offset, (corner & 1u) != 0u),
+            select(-offset, offset, (corner & 2u) != 0u),
+        );
+        let coordinate = vec2<i32>(world_x, world_z)
+            + select(vec2<i32>(0), corner_offset, point_index != 0u);
+        let point = evaluate_point(coordinate.x, coordinate.y);
+        if point_index == 0u {
+            sample = point;
+        } else {
+            footprint[corner] = point_forest_intent(coordinate.x, coordinate.y, point);
+        }
+    }
+    normal_heights[height_index] = sample.terrain.y;
     if !interior {
         return;
     }
-    if params.content_stage_flags.x >= 4u {
-        var forest = point_forest_intent(world_x, world_z, sample);
-        if sample_spacing > 4 {
-            forest = forest_footprint_summary(world_x, world_z, sample_spacing);
+    if include_forest {
+        var forest: ForestIntent;
+        if include_footprint {
+            forest = forest_footprint_summary(footprint);
+        } else {
+            forest = point_forest_intent(world_x, world_z, sample);
         }
         sample.forest_summary = forest.summary;
         sample.forest_detail = forest.detail;

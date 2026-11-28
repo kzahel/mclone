@@ -74,7 +74,17 @@ Off for Intel `gen-9` while retaining the requested and saved quality. The
 hardware restriction survives world changes, and the graphics menu marks the
 feature unavailable. The deployed workaround for earlier builds is
 [Play with Distant Terrain Off](https://mclone.kzahel.com/play/?terrainLodQuality=off).
-The failing implementation inside the browser or driver remains unidentified.
+
+Further Pixelbook testing isolated the failure to the forest footprint branch.
+The shader now evaluates the center and four footprint corners through one
+call site while retaining the same sample positions and aggregation order.
+The rebuilt browser client ran for 35 seconds with High enabled in a test-only
+session, with 160 ready slots, 31 drawn tiles, and no GPU process crash. A
+16-grid Metal comparison at spacings 1, 4, 8, and 16 found identical terrain,
+halo, and categorical forest output. The largest difference in continuous
+forest values was 0.0000024. The Intel Gen9 restriction remains active pending
+validation on the UHD 620. The failing compiler implementation inside Chrome or
+the graphics driver remains unidentified.
 
 The renderer profile is immutable for one engine lifetime because it selects
 the procedural program and vegetation bounds used by every resident resource.
