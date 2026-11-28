@@ -53,6 +53,30 @@ retain the behavior of their original revisions.
 
 ## Verification
 
+### Public distribution check on 2026-11-28
+
+The latest published nightly was `nightly-20260914-13` at `f9efb9be`.
+All seven ZIP and APK downloads matched their published SHA-256 sidecars.
+The audit compared bundled media, including entries inside asset packs, with
+2,152 distinct reference media hashes from the `assets/minecraft` namespace
+of the local 1.17.1 extraction. It found zero exact matches and zero reference
+paths in the downloads. The published macOS executable accepted the legacy
+`overworld` profile and generated a frame.
+
+The live web build identified itself as `c9bbeffd`. Its manifest listed 622
+paths. All 299 listed media and pack downloads matched their manifest hashes,
+and all 1,193 inspected media entries returned zero exact reference matches.
+The old ZIP, manifest, checksum URL, and sampled stone texture returned HTTP
+404 from the public hostname.
+
+An authenticated R2 inventory found 6,983 objects under the original 1.17.1
+reference prefix in `mclone`, including the old extraction ZIP, its JSON
+manifest, and the sampled stone texture. Cloudflare reported that the bucket's
+managed public domain was disabled and that it had zero custom domains. The
+bucket inventory was read only.
+
+### Local release validation
+
 The reference oracle rebuilt without shadow classes and generated a PRNG
 sample. Both distribution and development modes passed the profile admission
 test. The distribution build passed the catalog creation and saved-profile
