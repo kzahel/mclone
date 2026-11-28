@@ -80,6 +80,22 @@ bucket inventory was read only.
 
 ### Local release validation
 
+Candidate `5a3229e8` produced macOS, Web, Android, and Quest packages. All
+four checksums matched, and the reference-media comparison found zero exact
+matches and zero reference paths. Both packaged macOS executables rejected
+the legacy profile. Their exported symbols lacked the legacy generation,
+biome, and LOD entry points present in the older executable. The packaged
+server completed its protocol and SQLite smoke. The browser game rendered
+Mclone Overworld, Terrain Lab recovered from the legacy URL to Mclone, and
+both Terrain Lab WASM compilers rejected direct legacy requests.
+
+The development and public worldgen and terrain-view suites passed. The
+public worker rejected an encoded legacy job. The native lobby fallback
+activated, returned, and reopened its Mclone world with the same saved actor
+identity. The desktop smoke checks saved identity on reopen and accounts for
+actors culled outside the generated preview. The candidate packages were
+built locally. The published revisions are recorded above.
+
 The reference oracle rebuilt without shadow classes and generated a PRNG
 sample. Both distribution and development modes passed the profile admission
 test. The distribution build passed the catalog creation and saved-profile

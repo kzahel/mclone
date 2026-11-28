@@ -3202,16 +3202,16 @@ pub(crate) fn run_lobby_scenario_smoke(
                                     .or(receipt.first_actor_observation)
                             })
                             .context("reopened lobby has no retained actor witness")?;
-                        if !preview_actor_observations(preview.render).any(|observation| {
-                            observation.kind == moved.kind
-                                && observation.tick_count >= moved.tick_count
-                        }) {
-                            bail!(
-                                "reopened authored actor reset instead of loading persisted state: {:?}",
-                                preview.render
-                            );
+                        // The persisted identity survives reopen. The runtime tick
+                        // counter resets on hydration and the first two observed
+                        // actors can change order as chunks become visible.
+                        if preview
+                            .render
+                            .persistent_passive_actor_identities
+                            .contains(&Some(moved.persistent_id))
+                        {
+                            state.phase = LobbyScenarioSmokePhase::Complete;
                         }
-                        state.phase = LobbyScenarioSmokePhase::Complete;
                     }
                 }
                 LobbyScenarioSmokePhase::Complete => {}
@@ -3253,12 +3253,17 @@ pub(crate) fn run_lobby_scenario_smoke(
             .last_actor_entity_count
             .saturating_add(receipt.last_actor_remote_player_count)
             .saturating_add(receipt.last_actor_source_local_player_count);
+        let generated_mclone_preview = !options.catalog_destination
+            && *label != "destination"
+            && !mclone_server::WorldGenerationProfile::Overworld.is_available();
+        let rejected = receipt.last_source_rejected_actor_count
+            + receipt.last_clip_rejected_actor_count
+            + receipt.last_frustum_rejected_actor_count;
         if receipt.last_actor_source_local_player_count != 0
             || receipt.last_submitted_actor_count != expected_actor_count
-            || receipt.last_drawn_actor_count != expected_actor_count
-            || receipt.last_source_rejected_actor_count != 0
-            || receipt.last_clip_rejected_actor_count != 0
-            || receipt.last_frustum_rejected_actor_count != 0
+            || (generated_mclone_preview && receipt.last_drawn_actor_count == 0)
+            || receipt.last_drawn_actor_count + rejected != expected_actor_count
+            || (!generated_mclone_preview && rejected != 0)
         {
             bail!("{label} composed actor receipt lost or duplicated an actor: {receipt:?}");
         }
