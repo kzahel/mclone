@@ -1,5 +1,9 @@
 # Local Push Deploy Hooks
 
+> **Web lane disabled (2026-12-24).** Pushing to `main` no longer deploys the web
+> build. Only the opt-in Steam Deck lane still runs from the hook. The web lane
+> description below is kept for reference.
+
 This folder contains local, CI-like deploy paths for the native web/WASM app
 and the paired Steam Deck. They are intentionally local automation rather than
 GitHub-hosted workflows because they use machine-local credentials, build

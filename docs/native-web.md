@@ -317,6 +317,10 @@ key is required.
 
 ## Local Post-Push Deploy Hook
 
+> **Web lane disabled (2026-12-24).** Pushing to `main` no longer deploys the web
+> build. Only the opt-in Steam Deck lane still runs from the hook. The web lane
+> description below is kept for reference.
+
 For this local checkout, [`../scripts/local-deploy/deploy-after-main-push.sh`](../scripts/local-deploy/deploy-after-main-push.sh) can be installed as a `pre-push` hook:
 
 ```bash
